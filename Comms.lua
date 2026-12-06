@@ -242,6 +242,38 @@ function Comms:GetPeerCompatibility()
     return #list, outdated
 end
 
+-- Vault snapshots: only complete scans made with the Guild Bank window open (marker "1", sent by 1.6.3+)
+-- may replace the vault. Older builds also scanned away from the bank or before all item data had
+-- loaded, which gave a much smaller vault to the whole guild. Without any vault data we take what we get.
+local function HasVaultItems()
+    local inv = VM.db and VM.db.inventory
+    for _, t in pairs((inv and inv.tabs) or {}) do
+        if t.items and next(t.items) then return true end
+    end
+    return false
+end
+
+local function AcceptVaultSnapshot(marker)
+    return marker == "1" or not HasVaultItems()
+end
+
+-- A refused snapshot is remembered so peers holding it are not asked for it again and again
+local function RememberRejectedScan(scanTime, scannedBy, sender)
+    local inv = VM.db.inventory
+    if scanTime > (inv.rejectedScan or 0) then
+        inv.rejectedScan = scanTime
+        VM:LogDebug(string.format("Vault snapshot from %s (scanned by %s) ignored: not a complete scan at the bank (older build)",
+            tostring(sender), tostring(scannedBy)))
+    end
+end
+
+-- Newest vault snapshot time this client knows of, including refused ones (used for sync requests)
+function Comms:GetKnownInvTs()
+    local inv = VM.db and VM.db.inventory
+    if not inv then return 0 end
+    return math.max(inv.lastScan or 0, inv.rejectedScan or 0)
+end
+
 local function RememberPeer(sender, fields)
     Comms.peerVersions = Comms.peerVersions or {}
     local p = Comms.peerVersions[sender] or {}
@@ -471,7 +503,7 @@ function Comms:SendHello()
     if VM.isUnguilded or not IsInGuild() then return end
     self.lastHelloSentAt = time()
     local epoch = VM.db.dbEpoch or 1
-    local invTs = (VM.db.inventory and VM.db.inventory.lastScan) or 0
+    local invTs = self:GetKnownInvTs()
     local reqTs = self:GetMaxTimestamp(VM.db.requests, "updatedAt")
     local mainTs = self:GetMaxTimestamp(VM.db.mains, "updatedAt")
     local ruleTs = self:GetRulesMaxTimestamp(VM.db.tabRules)
@@ -786,6 +818,7 @@ function Comms:OnMessageReceived(msg, sender)
         end
 
         local myInvTs = (VM.db.inventory and VM.db.inventory.lastScan) or 0
+        local myKnownInvTs = self:GetKnownInvTs()
         local myReqTs = self:GetMaxTimestamp(VM.db.requests, "updatedAt")
         local myMainTs = self:GetMaxTimestamp(VM.db.mains, "updatedAt")
         local myRuleTs = self:GetRulesMaxTimestamp(VM.db.tabRules)
@@ -804,7 +837,7 @@ function Comms:OnMessageReceived(msg, sender)
 
         -- If the peer has newer data than us, automatically send our HELLO back (throttled) so they push the delta
         local peerHasNewer =
-            (peerInvTs > myInvTs)
+            (peerInvTs > myKnownInvTs)
             or (peerReqTs > myReqTs)
             or (peerMainTs > myMainTs)
             or (peerRuleTs > myRuleTs)
@@ -824,15 +857,20 @@ function Comms:OnMessageReceived(msg, sender)
         local scannedBy = UnescapeStr(parts[3])
         local gold = tonumber(parts[4]) or 0
         local numTabs = tonumber(parts[5]) or 0
+        local windowScan = (parts[6] == "1")
         if scanTime == 0 then return end
+
+        local prevLastScan = (VM.db.inventory and VM.db.inventory.lastScan) or 0
+        if scanTime < prevLastScan then return end
+        if scanTime > prevLastScan and not AcceptVaultSnapshot(parts[6]) then
+            RememberRejectedScan(scanTime, scannedBy, sender)
+            return
+        end
 
         if scanTime >= recentPeerBroadcasts.invScan then
             recentPeerBroadcasts.invScan = scanTime
             recentPeerBroadcasts.invAt = nowGT
         end
-
-        local prevLastScan = (VM.db.inventory and VM.db.inventory.lastScan) or 0
-        if scanTime < prevLastScan then return end
 
         local nowServer = (GetServerTime and GetServerTime()) or time()
         if scanTime > nowServer + 60 then
@@ -847,6 +885,7 @@ function Comms:OnMessageReceived(msg, sender)
             VM.db.inventory.lastSyncedFrom = sender
             VM.db.inventory.gold = gold
             if numTabs > 0 then VM.db.inventory.numTabs = numTabs end
+            VM.db.inventory.windowScan = windowScan or nil
             VM.db.inventory.tabs = {}
             VM.db.vault = VM.db.inventory
             if VM.db.scanMetadata then
@@ -857,6 +896,7 @@ function Comms:OnMessageReceived(msg, sender)
             end
         elseif scanTime == prevLastScan then
             VM.db.inventory.lastSyncedFrom = sender
+            if windowScan then VM.db.inventory.windowScan = true end
             if gold > 0 then VM.db.inventory.gold = gold end
             if numTabs > 0 and (not VM.db.inventory.numTabs or VM.db.inventory.numTabs == 0) then
                 VM.db.inventory.numTabs = numTabs
@@ -888,6 +928,10 @@ function Comms:OnMessageReceived(msg, sender)
         local count = tonumber(parts[8]) or 0
         local inv = VM.db.inventory
         if not inv or base == 0 or newTs == 0 then return end
+        if newTs > (inv.lastScan or 0) and not AcceptVaultSnapshot(parts[14]) then
+            RememberRejectedScan(newTs, scanBy, sender)
+            return
+        end
         if newTs >= recentPeerBroadcasts.invScan then
             recentPeerBroadcasts.invScan = newTs
             recentPeerBroadcasts.invAt = nowGT
@@ -897,6 +941,7 @@ function Comms:OnMessageReceived(msg, sender)
             inv.lastScanBy, inv.scannedBy = scanBy, scanBy
             inv.lastSyncedFrom = sender
             inv.deltaBase = base
+            if parts[14] == "1" then inv.windowScan = true end
             if gold > 0 then inv.gold = gold end
         elseif not (inv.lastScan == newTs and inv.deltaBase == base) then
             -- Built on a snapshot this client does not have: wait for the full snapshot via HELLO sync
@@ -951,6 +996,7 @@ function Comms:OnMessageReceived(msg, sender)
         if tabName == "Not purchased" then isPurchased = false end
         if VM.db.inventory.lastScan == 0 then return end
         if scanTime < (VM.db.inventory.lastScan or 0) then return end
+        if scanTime > (VM.db.inventory.lastScan or 0) and scanTime <= (VM.db.inventory.rejectedScan or 0) then return end
         if tabIdx then
             local localTab = VM.db.inventory.tabs[tabIdx]
             if localTab and localTab.items and next(localTab.items) and (not isPurchased or tabName == "Not purchased") then
@@ -1000,6 +1046,7 @@ function Comms:OnMessageReceived(msg, sender)
         local equipSlot = (#parts >= 11) and UnescapeStr(parts[11]) or ""
         if VM.db.inventory.lastScan == 0 then return end
         if scanTime < (VM.db.inventory.lastScan or 0) then return end
+        if scanTime > (VM.db.inventory.lastScan or 0) and scanTime <= (VM.db.inventory.rejectedScan or 0) then return end
         if not tabIdx then return end
 
         local resolvedLink = ResolveReceivedItemLink(itemID, rawItemLink, itemName)
@@ -1504,19 +1551,21 @@ function Comms:BroadcastInventoryDelta(delta)
     local inv = VM.db.inventory
     local scanBy = inv.lastScanBy or inv.scannedBy or UnitName("player") or ""
     local gold = math.floor(tonumber(inv.gold) or 0)
+    -- "1" = complete scan with the Guild Bank window open (older builds ignore the extra field)
+    local marker = inv.windowScan and "1" or ""
     if #delta.changes == 0 then
-        self:SendRaw(string.format("INV_DELTA|%d|%d|%s|%d|0|0|0||||||", math.floor(delta.base), math.floor(inv.lastScan), EscapeStr(scanBy), gold))
+        self:SendRaw(string.format("INV_DELTA|%d|%d|%s|%d|0|0|0||||||%s", math.floor(delta.base), math.floor(inv.lastScan), EscapeStr(scanBy), gold, marker))
         return
     end
     for _, ch in ipairs(delta.changes) do
         local it = ch.item or {}
         local itemIDNum = math.floor(tonumber(it.itemID) or 0)
         local keyStr = (itemIDNum > 0) and tostring(itemIDNum) or tostring(ch.key)
-        self:SendRaw(string.format("INV_DELTA|%d|%d|%s|%d|%d|%s|%d|%s|%s|%d|%s|%s",
+        self:SendRaw(string.format("INV_DELTA|%d|%d|%s|%d|%d|%s|%d|%s|%s|%d|%s|%s|%s",
             math.floor(delta.base), math.floor(inv.lastScan), EscapeStr(scanBy), gold,
             tonumber(ch.tab) or 1, EscapeStr(keyStr), ch.removed and 0 or math.floor(tonumber(it.count) or 1),
             EscapeStr(it.name or ""), EscapeStr(it.icon or ""), math.floor(tonumber(it.ahPrice) or 0),
-            EscapeStr(it.itemType or ""), EscapeStr(it.equipSlot or "")))
+            EscapeStr(it.itemType or ""), EscapeStr(it.equipSlot or ""), marker))
     end
 end
 
@@ -1535,7 +1584,7 @@ function Comms:BroadcastInventory(delta)
     local scanBy = inv.lastScanBy or inv.scannedBy or UnitName("player")
     local gold = math.floor(tonumber(inv.gold) or 0)
     local numTabs = math.floor(tonumber(inv.numTabs) or 1)
-    self:SendRaw(string.format("INV_META|%d|%s|%d|%d", math.floor(inv.lastScan), EscapeStr(scanBy), gold, numTabs))
+    self:SendRaw(string.format("INV_META|%d|%s|%d|%d|%s", math.floor(inv.lastScan), EscapeStr(scanBy), gold, numTabs, inv.windowScan and "1" or ""))
     for tabIdx, tabData in pairs(inv.tabs or {}) do
         local isPurchased = (tabData.isPurchased ~= false) and 1 or 0
         self:SendRaw(string.format("INV_TAB|%d|%d|%s|%s|%d",

@@ -6,6 +6,9 @@ All notable changes to **Vault Manager** will be documented in this file.
 
 ## [1.6.3] - Unreleased
 
+### Fixed
+- The vault could shrink for the whole guild when a member's scan was incomplete (made away from the Guild Bank or before all items had loaded) and other members passed it on. Incomplete scans are no longer shared, and members on this version only accept vault updates from complete scans at the bank. Members on older versions may still pass on a smaller vault until they update.
+
 ## [1.6.2] - 2026-12-03
 
 ### Fixed

@@ -39,7 +39,7 @@ VM.Comms.peerVersions = {}
 local invC = VM.db.inventory
 local baseC = invC.lastScan
 local countBefore = 0 for _ in pairs(invC.tabs[1].items) do countBefore = countBefore + 1 end
-recv(string.format("INV_DELTA|%d|%d|Kaiju|123456|0|0|0||||||", baseC, baseC + 30), "Kaiju Noy")
+recv(string.format("INV_DELTA|%d|%d|Kaiju|123456|0|0|0||||||1", baseC, baseC + 30), "Kaiju Noy")
 local countAfter = 0 for _ in pairs(invC.tabs[1].items) do countAfter = countAfter + 1 end
 check("confirmation updates the scan time and scanner", invC.lastScan == baseC + 30 and invC.lastScanBy == "Kaiju" and countAfter == countBefore)
 
@@ -48,14 +48,14 @@ local inv = VM.db.inventory
 local base = inv.lastScan
 local belt = inv.tabs[1].items[19146]
 belt.cachedCategory = "Gear"; belt.infoChecked = true
-recv(string.format("INV_DELTA|%d|%d|Kaiju|123456|1|14047|7|Runecloth|icon|400|Trade Goods|", base, base + 60), "Kaiju Noy")
+recv(string.format("INV_DELTA|%d|%d|Kaiju|123456|1|14047|7|Runecloth|icon|400|Trade Goods||1", base, base + 60), "Kaiju Noy")
 check("delta applied on matching base", inv.lastScan == base + 60 and inv.tabs[1].items[14047] and inv.tabs[1].items[14047].count == 7)
 check("other items keep their category", inv.tabs[1].items[19146] and inv.tabs[1].items[19146].cachedCategory == "Gear")
-recv(string.format("INV_DELTA|%d|%d|Kaiju|123456|1|19146|0||||||", base, base + 60), "Kaiju Noy")
+recv(string.format("INV_DELTA|%d|%d|Kaiju|123456|1|19146|0||||||1", base, base + 60), "Kaiju Noy")
 check("second change of the same delta applied (removal)", inv.tabs[1].items[19146] == nil)
 
 -- 5) A delta on a snapshot we do not have is ignored
-recv(string.format("INV_DELTA|%d|%d|Kaiju|1|1|14047|1|Runecloth|icon|400||", base - 999, base + 999), "Kaiju Noy")
+recv(string.format("INV_DELTA|%d|%d|Kaiju|1|1|14047|1|Runecloth|icon|400|||1", base - 999, base + 999), "Kaiju Noy")
 check("delta on unknown base ignored", inv.lastScan == base + 60 and inv.tabs[1].items[14047].count == 7)
 VM.UI:Toggle(); VM.UI:SelectTab(1); M.advance(2)
 M.dumpErrors("final")

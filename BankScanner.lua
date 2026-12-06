@@ -13,6 +13,8 @@ local lastMoneyLogQueryAt = 0
 local lastItemLogQueryAt = 0
 local suppressChatPrint = false
 local pendingRetries = 0
+-- Re-scans (1s apart) while occupied slots still miss their item data; then the scan is dropped
+local MAX_PENDING_RETRIES = 6
 
 local lastObservedNumTabs = 0
 local lastObservedNextTabCost = 0
@@ -823,6 +825,8 @@ function Scanner:ScanBank()
     local uniqueItemsCount = 0
     local oldTabs = VM.db.inventory and VM.db.inventory.tabs or {}
     local hasPendingItems = false
+    -- A tab this character may not view and that we know nothing about: the scan cannot be complete
+    local hasUnreadableTab = false
 
     isTabSwitching = true
     for tab = 1, maxTabs do
@@ -846,6 +850,7 @@ function Scanner:ScanBank()
                 newTabs[tab] = oldTabs[tab]
                 newTabs[tab].isPurchased = true
             else
+                if isViewable == false then hasUnreadableTab = true end
                 newTabs[tab] = {
                     name = name or ("Tab " .. tab),
                     icon = icon or "Interface\\Icons\\INV_Misc_Bag_08",
@@ -962,11 +967,11 @@ function Scanner:ScanBank()
         end
     end
 
-    if hasPendingItems and pendingRetries < 2 then
+    if hasPendingItems and pendingRetries < MAX_PENDING_RETRIES then
         pendingRetries = pendingRetries + 1
-        VM:LogDebug(string.format("ScanBank detected occupied slots with missing item info; scheduling delayed re-scan (%d/2).", pendingRetries))
+        VM:LogDebug(string.format("ScanBank detected occupied slots with missing item info; scheduling delayed re-scan (%d/%d).", pendingRetries, MAX_PENDING_RETRIES))
         self.scanState = "STALE"
-        rescanTimeLeft = 0.75
+        rescanTimeLeft = 1.0
         rescanFrame:Show()
         if bankMoney > 0 and VM.db.inventory then
             VM.db.inventory.gold = bankMoney
@@ -974,6 +979,17 @@ function Scanner:ScanBank()
         return 0
     end
     pendingRetries = 0
+
+    -- Never publish a partial vault: slots whose item data did not load (or tabs this character may not
+    -- view) would look like missing items and replace everybody's copy with a smaller vault
+    if hasPendingItems or hasUnreadableTab then
+        VM:LogDebug("ScanBank: incomplete scan (" .. (hasPendingItems and "item data not loaded" or "tab not viewable") .. "), vault not replaced")
+        self.scanState = "STALE"
+        if bankMoney > 0 and VM.db.inventory then
+            VM.db.inventory.gold = bankMoney
+        end
+        return 0
+    end
 
     if totalItemsScanned == 0 and VM.db.inventory and VM.db.inventory.tabs and next(VM.db.inventory.tabs) then
         local hasExistingItems = false
@@ -1027,6 +1043,7 @@ function Scanner:ScanBank()
         local pName = UnitName("player") or VM:GetPlayerName()
         inv.lastScanBy, inv.scannedBy = pName, pName
         inv.lastSyncedFrom = nil
+        inv.windowScan = true
         inv.contentSig = contentSig
         if bankMoney > 0 then inv.gold = bankMoney end
         if VM.db.scanMetadata and VM.db.scanMetadata ~= inv then
@@ -1100,6 +1117,8 @@ function Scanner:ScanBank()
         gold = bankMoney,
         numTabs = numTabs,
         contentSig = contentSig,
+        -- Complete scan with the Guild Bank window open: peers on 1.6.3+ only accept such snapshots
+        windowScan = true,
         tabs = newTabs
     }
     if VM.db.scanMetadata then

@@ -347,8 +347,13 @@ end
 
 -- Older builds booked a log line twice when the name loaded between two scans: once unattributed
 -- and once with the name. The named copy stays (an officer's assignment on the unnamed one wins).
+-- Gold from the money log: plain deposits/withdrawals, or deposits booked as a transfer of held payments
+local function IsMoneyLogEntry(tx)
+    return tx.source == "BANK_MONEY_LOG" or tx.source == "TRANSFER"
+end
+
 local function LogEntryAmountKey(tx)
-    if tx.source == "BANK_MONEY_LOG" then
+    if IsMoneyLogEntry(tx) then
         return "G:" .. tostring((tonumber(tx.unitPriceAtTime) or 0) * (tonumber(tx.count) or 1))
     end
     return "I:" .. tostring(VM:NormalizeItemKey(tx.itemID, tx.itemLink, tx.itemName)) .. ":" .. tostring(tonumber(tx.count) or 1)
@@ -359,10 +364,10 @@ function Ledger:MergeUnattributedDuplicates()
     local LOG = { BANK_LOG = true, FFA_SCAN = true, BANK_MONEY_LOG = true }
     local unnamed, named = {}, {}
     for _, tx in pairs(VM.db.ledger) do
-        if not tx.deleted and not tx.voided and LOG[tx.source or ""] and tx.timestamp then
+        if not tx.deleted and not tx.voided and (LOG[tx.source or ""] or tx.source == "TRANSFER") and tx.timestamp then
             local actor = VM:CanonicalActor(tx.rawSender or tx.player)
             if actor == "UNATTRIBUTED" then
-                unnamed[#unnamed + 1] = tx
+                if LOG[tx.source or ""] then unnamed[#unnamed + 1] = tx end
             elseif actor ~= "GUILD" then
                 named[#named + 1] = tx
             end
@@ -375,7 +380,7 @@ function Ledger:MergeUnattributedDuplicates()
     for _, u in ipairs(unnamed) do
         local uKey, uDir = LogEntryAmountKey(u), VM:NormalizeAction(u.type)
         for _, n in ipairs(named) do
-            if not used[n] and (n.source == "BANK_MONEY_LOG") == (u.source == "BANK_MONEY_LOG")
+            if not used[n] and IsMoneyLogEntry(n) == IsMoneyLogEntry(u)
                 and VM:NormalizeAction(n.type) == uDir and LogEntryAmountKey(n) == uKey
                 and math.abs((n.timestamp or 0) - (u.timestamp or 0)) <= 7200 and not n.pairId then
                 used[n] = true

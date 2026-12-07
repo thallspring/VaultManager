@@ -6,6 +6,9 @@ All notable changes to **Vault Manager** will be documented in this file.
 
 ## [1.6.5] - Unreleased
 
+### Fixed
+- An unattributed gold deposit was not removed as a double booking when the same deposit was already booked on the member as a transfer of collected payments.
+
 ## [1.6.4] - 2026-12-07
 
 ### Fixed

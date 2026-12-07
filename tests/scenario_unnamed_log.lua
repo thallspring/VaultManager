@@ -46,4 +46,10 @@ for _, tx in pairs(VM.db.ledger) do
     if not tx.deleted and tx.source == "BANK_MONEY_LOG" and (tx.unitPriceAtTime or 0) * (tx.count or 1) == 70000 then named70 = named70 + 1 end
 end
 check("double booking: one entry left", named70 == 1 and entries("UNATTRIBUTED", "BANK_MONEY_LOG") == 0)
+-- 5) The named copy was booked as a transfer of held payments: still a double booking
+local ts2 = time() - 7200
+VM.Ledger:RecordGoldDeposit("UNATTRIBUTED", 80000, "BANK_MONEY_LOG", "UNATTRIBUTED", "UNATTRIBUTED", ts2 + 720)
+VM.Ledger:RecordTransferDeposit(mango, 80000, 10000, ts2)
+VM.Ledger:MergeUnattributedDuplicates()
+check("transfer copy: unattributed duplicate removed", entries("UNATTRIBUTED", "BANK_MONEY_LOG") == 0 and entries(mango, "TRANSFER") == 1)
 M.dumpErrors()

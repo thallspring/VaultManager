@@ -17,7 +17,7 @@ Detailed per-build history and the old audit brief: `docs/DEVLOG.md` (read only 
 * Dev builds: keep `.toc` at the last release, set `VM.BUILD = "x.y.z-dev.N (date)"` in `Core.lua` (shown in header, chat on load, `/vm diag`). Bump N on every pushed change the user should test.
 * **Release** (when the user says "push"/"release"): in `CHANGELOG.md` date `## [x.y.z] - Unreleased`; bump `## Version` in `VaultManager.toc`; fallback `ver = "x.y.z"` in `VM:GetAddonVersion` (Core.lua); `VM.BUILD = nil`; update the release line in this file; run tests; commit "Release vX.Y.Z"; push `develop`; `git push origin HEAD:main`. Then start the next dev build (`VM.BUILD = "x.y.(z+1)-dev.1 (…)"`, new `## [x.y.(z+1)] - Unreleased`), commit "Start x.y.z development", push.
 * **The cloud session cannot push tags** (proxy disconnect). Give the user, as separate bash blocks: `git pull`, `git tag -a vX.Y.Z <sha> -m "Release vX.Y.Z"`, `git push origin vX.Y.Z`. A pushed `v*` tag runs `.github/workflows/release.yml` (BigWigs packager -> CurseForge; release notes = only the matching `## [x.y.z]` section). Check with `git ls-remote --tags origin`. If a version was never tagged, fold its notes into the next release.
-* **Current release: `v1.6.4` (2026-12-07)**, tagged releases `v1.5.0`–`v1.5.2`, `v1.6.1`–`v1.6.3` (`v1.6.4` once the user pushes the tag). `develop` = `1.6.5-dev.1`.
+* **Current release: `v1.6.4` (2026-12-07)**, tagged releases `v1.5.0`–`v1.5.2`, `v1.6.1`–`v1.6.3` (`v1.6.4` once the user pushes the tag). `develop` = `1.6.5-dev.2`.
 
 ## 3. Conventions
 * `.lua` files and `CHANGELOG.md` use **CRLF**; edit with a Python load/replace that keeps `\r\n` (assert each old string occurs once). New files: convert to CRLF.
@@ -57,5 +57,5 @@ Detailed per-build history and the old audit brief: `docs/DEVLOG.md` (read only 
 
 ## 7. Open points
 * Vault snapshots: only complete scans at the bank are shared, marked `1` (`INV_META` field 6, `INV_DELTA` field 14) plus the item entry count (`INV_META` field 7, `INV_DELTA` field 15, since 1.6.4). Clients with vault data refuse newer snapshots without both; incomplete received copies are not relayed and are requested again (`Comms:IsVaultComplete`).
-* Untested in game: 1.6.4 (entry count / incomplete copies, released untested at the user's request); 1.6.3 (partial-vault protection, released untested at the user's request); everything from `1.6.2` (window-only vault scans, held-deposit transfers); bag highlighting for Guild Needs was postponed by the user.
+* Untested in game: 1.6.5-dev.2 (log names loaded late: deferral, naming unattributed entries, merge of double bookings); 1.6.4 (entry count / incomplete copies, released untested at the user's request); 1.6.3 (partial-vault protection, released untested at the user's request); everything from `1.6.2` (window-only vault scans, held-deposit transfers); bag highlighting for Guild Needs was postponed by the user.
 * Mixed versions: officers on versions before 1.6 book Guild Needs payouts as a guild expense; ask officers to update.

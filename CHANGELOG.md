@@ -6,6 +6,9 @@ All notable changes to **Vault Manager** will be documented in this file.
 
 ## [1.6.5] - Unreleased
 
+### Fixed
+- Guild Bank deposits could end up under *Unattributed Deposits* even though the bank log shows who made them: the game sometimes loads the names in the log a few seconds late. Vault Manager now waits for the names, gives existing unattributed entries their name when it appears in the log, and removes entries that were booked twice (once without and once with the name). Entries whose log lines are too old to be in the bank log any more still have to be assigned by hand.
+
 ## [1.6.4] - 2026-12-07
 
 ### Fixed

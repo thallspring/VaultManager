@@ -15,6 +15,11 @@ local suppressChatPrint = false
 local pendingRetries = 0
 -- Re-scans (1s apart) while occupied slots still miss their item data; then the scan is dropped
 local MAX_PENDING_RETRIES = 6
+-- Log lines whose character name the client has not loaded yet: re-scanned a few times (3s apart)
+-- before they are booked as unattributed
+local MAX_UNNAMED_DEFERRALS = 4
+local unnamedDeferrals = 0
+local unnamedSeen = false
 
 local lastObservedNumTabs = 0
 local lastObservedNextTabCost = 0
@@ -52,6 +57,34 @@ local AUTO_LOG_SOURCES = {
     GOLD_REQUEST = true,
     TRANSFER = true,
 }
+
+local function IsUnnamedLogName(name)
+    if not name or name == "" then return true end
+    return name == (UNKNOWNOBJECT or "Unknown") or name == (UNKNOWN or "Unknown")
+end
+
+-- Log entries booked as unattributed (the name had not loaded yet) that a later scan can name
+local function BuildUnattributedPool(isGold)
+    local pool = {}
+    for _, tx in pairs((VM.db and VM.db.ledger) or {}) do
+        if not tx.deleted and tx.timestamp
+            and ((isGold and tx.source == "BANK_MONEY_LOG") or (not isGold and (tx.source == "BANK_LOG" or tx.source == "FFA_SCAN")))
+            and VM:CanonicalActor(tx.rawSender or tx.player) == "UNATTRIBUTED" then
+            pool[#pool + 1] = tx
+        end
+    end
+    return pool
+end
+
+local function ClaimUnattributed(pool, dir, ts, matches, name)
+    for i, tx in ipairs(pool) do
+        if VM:NormalizeAction(tx.type) == dir and math.abs((tx.timestamp or 0) - ts) <= 7200 and matches(tx) then
+            table.remove(pool, i)
+            VM.Ledger:AttributeLogEntry(tx, name)
+            return tx
+        end
+    end
+end
 
 local PAYMENT_SOURCES = {
     PAYMENT = true,
@@ -449,6 +482,7 @@ function Scanner:SetBankOpen(open, reason, noAutoOpen)
 
         suppressChatPrint = false
         pendingRescanChain = 0
+        unnamedDeferrals = 0
         self:RequestAllTabsAndLogs()
         self:TriggerDebouncedScan(true, 0.75)
     else
@@ -755,11 +789,26 @@ function Scanner:RunFullScanPass(isFinal)
     local ok1, res1 = pcall(function() return self:ScanBank() end)
     if ok1 then itemCount = res1 or 0 else VM:LogDebug("ScanBank error: " .. tostring(res1)) end
 
+    unnamedSeen = false
     local ok2, res2 = pcall(function() return self:ScanLogs() end)
     if ok2 then logsAdded = res2 or 0 else VM:LogDebug("ScanLogs error: " .. tostring(res2)) end
 
     local ok3, res3 = pcall(function() return self:ScanMoneyLogs() end)
     if ok3 then moneyAdded = res3 or 0 else VM:LogDebug("ScanMoneyLogs error: " .. tostring(res3)) end
+
+    -- Log lines without a loaded name: ask again and re-scan shortly (booked unattributed at the end)
+    local unnamedFollowup = false
+    if unnamedSeen and unnamedDeferrals < MAX_UNNAMED_DEFERRALS then
+        unnamedDeferrals = unnamedDeferrals + 1
+        unnamedFollowup = true
+        VM:LogDebug(string.format("Log lines without a name: re-scan in 3s (%d/%d)", unnamedDeferrals, MAX_UNNAMED_DEFERRALS))
+    end
+
+    -- Entries booked twice (once without a name, once with it): the unnamed copy goes
+    if VM.Ledger and VM.Ledger.MergeUnattributedDuplicates then
+        local okU, errU = pcall(function() return VM.Ledger:MergeUnattributedDuplicates() end)
+        if not okU then VM:LogDebug("MergeUnattributedDuplicates error: " .. tostring(errU)) end
+    end
 
     -- A tab purchase that also appears as a plain gold withdrawal is booked only once
     if VM.Ledger and VM.Ledger.MergeTabPurchaseDuplicates then
@@ -801,6 +850,10 @@ function Scanner:RunFullScanPass(isFinal)
         self:TriggerDebouncedScan(false, 1.0)
     else
         pendingRescan = false
+    end
+    if unnamedFollowup and self.isBankOpen then
+        suppressChatPrint = true
+        self:TriggerDebouncedScan(false, 3.0)
     end
 
     if VM.UI and VM.UI.UpdateScanStatusButton then
@@ -1166,7 +1219,9 @@ function Scanner:ScanLogs()
                 local cleanLink = itemLink or "[Unknown Item]"
                 local itemID = tonumber(cleanLink and cleanLink:match("item:(%d+)")) or 0
                 local extractedName = cleanLink:match("%[(.-)%]") or cleanLink:gsub("^%[", ""):gsub("%]$", "")
-                local normName = VM:CanonicalActor(name)
+                local unnamed = IsUnnamedLogName(name)
+                if unnamed then unnamedSeen = true end
+                local normName = unnamed and "UNATTRIBUTED" or VM:CanonicalActor(name)
                 count = tonumber(count) or 1
 
                 local hasTime = (year ~= nil or month ~= nil or day ~= nil or hour ~= nil)
@@ -1187,9 +1242,14 @@ function Scanner:ScanLogs()
                 local txDir = isDeposit and "IN" or "OUT"
                 local itemKey = VM:NormalizeItemKey(itemID, cleanLink, extractedName)
                 local matchKey = string.format("ITEM:%s:%s:%s:%d", txDir, normName, itemKey, count)
-                snapshotCounts[matchKey] = (snapshotCounts[matchKey] or 0) + 1
+                -- The name may still arrive: wait for the next pass instead of booking it unattributed
+                if unnamed and unnamedDeferrals < MAX_UNNAMED_DEFERRALS then
+                    matchKey = nil
+                else
+                    snapshotCounts[matchKey] = (snapshotCounts[matchKey] or 0) + 1
+                end
 
-                table.insert(bankLogEntries, {
+                if matchKey then table.insert(bankLogEntries, {
                     tab = tab,
                     rule = rule,
                     txDir = txDir,
@@ -1204,7 +1264,7 @@ function Scanner:ScanLogs()
                     matchKey = matchKey,
                     occIndex = snapshotCounts[matchKey],
                     isFFA = isFFA
-                })
+                }) end
             end
         end
     end
@@ -1241,9 +1301,18 @@ function Scanner:ScanLogs()
         end
     end
 
+    local unattributedItems = BuildUnattributedPool(false)
     for _, entry in ipairs(bankLogEntries) do
         local existingM = existingCounts[entry.matchKey] or 0
-        if entry.occIndex > existingM then
+        local claimed = nil
+        if entry.occIndex > existingM and entry.normName ~= "UNATTRIBUTED" then
+            -- Booked earlier without a name: give that entry the name instead of booking it twice
+            claimed = ClaimUnattributed(unattributedItems, entry.txDir, entry.computedTimestamp, function(tx)
+                return tonumber(tx.count or 1) == entry.count and VM:NormalizeItemKey(tx.itemID, tx.itemLink, tx.itemName) == entry.itemKey
+            end, entry.normName)
+            if claimed then existingCounts[entry.matchKey] = existingM + 1 end
+        end
+        if entry.occIndex > existingM and not claimed then
             if entry.isDeposit then
                 local depTx = VM.Ledger:RecordDeposit(entry.normName, entry.itemID, entry.cleanLink, entry.count, "BANK_LOG", entry.computedTimestamp, entry.tab, entry.isFFA)
                 existingCounts[entry.matchKey] = existingM + 1
@@ -1410,7 +1479,9 @@ function Scanner:ScanMoneyLogs()
         if not typeStr:find("repair") then
             local copper = tonumber(amount) or 0
             if copper > 0 then
-                local normName = (name and name ~= "") and VM:CanonicalActor(name) or "UNATTRIBUTED"
+                local unnamed = IsUnnamedLogName(name)
+                if unnamed then unnamedSeen = true end
+                local normName = unnamed and "UNATTRIBUTED" or VM:CanonicalActor(name)
                 local hasTime = (year ~= nil or month ~= nil or day ~= nil or hour ~= nil)
                 local computedTimestamp
                 if hasTime then
@@ -1439,7 +1510,7 @@ function Scanner:ScanMoneyLogs()
                     local isDeposit = (typeStr:find("deposit") or typeStr == "1")
                     local isWithdraw = (typeStr:find("withdraw") or typeStr == "2")
 
-                    if isDeposit or isWithdraw then
+                    if (isDeposit or isWithdraw) and not (unnamed and unnamedDeferrals < MAX_UNNAMED_DEFERRALS) then
                         local txDir = isDeposit and "IN" or "OUT"
                         if not minLogTs or computedTimestamp < minLogTs then minLogTs = computedTimestamp end
                         if not maxLogTs or computedTimestamp > maxLogTs then maxLogTs = computedTimestamp end
@@ -1495,9 +1566,17 @@ function Scanner:ScanMoneyLogs()
         end
     end
 
+    local unattributedGold = BuildUnattributedPool(true)
     for _, entry in ipairs(moneyLogEntries) do
         local existingM = existingGoldCounts[entry.matchKey] or 0
-        if entry.occIndex > existingM then
+        local claimed = nil
+        if entry.occIndex > existingM and entry.normName ~= "UNATTRIBUTED" then
+            claimed = ClaimUnattributed(unattributedGold, entry.txDir, entry.computedTimestamp, function(tx)
+                return (tonumber(tx.unitPriceAtTime) or 0) * (tonumber(tx.count) or 1) == entry.copper
+            end, entry.normName)
+            if claimed then existingGoldCounts[entry.matchKey] = existingM + 1 end
+        end
+        if entry.occIndex > existingM and not claimed then
             if entry.isDeposit then
                 -- Member CoD/Trade payments were already credited to the member at delivery.
                 -- The officer's later deposit of that gold is a TRANSFER (not a personal donation).

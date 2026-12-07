@@ -253,8 +253,45 @@ local function HasVaultItems()
     return false
 end
 
-local function AcceptVaultSnapshot(marker)
-    return marker == "1" or not HasVaultItems()
+-- Since 1.6.4 a snapshot also says how many item entries it holds, so a copy with lost messages
+-- (zoning or logging out during the transfer) is noticed instead of being passed on as complete
+local function AcceptVaultSnapshot(marker, entryCount)
+    return (marker == "1" and entryCount ~= nil) or not HasVaultItems()
+end
+
+local function CountVaultEntries(inv)
+    local n = 0
+    for _, t in pairs((inv and inv.tabs) or {}) do
+        if t.isPurchased ~= false then
+            for _ in pairs(t.items or {}) do n = n + 1 end
+        end
+    end
+    return n
+end
+
+-- false while a received snapshot still misses item entries (own scans and old copies have no count)
+function Comms:IsVaultComplete()
+    local inv = VM.db and VM.db.inventory
+    if not inv or not inv.expectedEntries then return true end
+    return CountVaultEntries(inv) == inv.expectedEntries
+end
+
+-- A copy that stays incomplete asks guildmates for the snapshot again (HELLO reports an older time)
+local vaultCheckToken = 0
+local function ScheduleVaultCompletenessCheck(delay)
+    vaultCheckToken = vaultCheckToken + 1
+    local token = vaultCheckToken
+    if not (C_Timer and C_Timer.After) then return end
+    C_Timer.After(delay, function()
+        if token ~= vaultCheckToken or Comms:IsVaultComplete() then return end
+        local inv = VM.db.inventory
+        VM:LogDebug(string.format("Vault copy incomplete (%d of %d entries): asking guildmates again",
+            CountVaultEntries(inv), inv.expectedEntries or 0))
+        if (time() - (Comms.lastVaultResendAskAt or 0)) >= 120 then
+            Comms.lastVaultResendAskAt = time()
+            Comms:SendHello()
+        end
+    end)
 end
 
 -- A refused snapshot is remembered so peers holding it are not asked for it again and again
@@ -271,6 +308,11 @@ end
 function Comms:GetKnownInvTs()
     local inv = VM.db and VM.db.inventory
     if not inv then return 0 end
+    -- An incomplete copy reports an older time, so peers holding the full snapshot send it again
+    -- (not while a transfer is still arriving)
+    if (inv.lastScan or 0) > 0 and not self:IsVaultComplete() and (time() - (self.lastInvMsgAt or 0)) > 20 then
+        return inv.lastScan - 1
+    end
     return math.max(inv.lastScan or 0, inv.rejectedScan or 0)
 end
 
@@ -547,7 +589,7 @@ local function ExecutePendingHelloSync()
     local SUPPRESS_WINDOW = 10
 
     local myInvTs = (VM.db.inventory and VM.db.inventory.lastScan) or 0
-    if myInvTs > req.invTs then
+    if myInvTs > req.invTs and Comms:IsVaultComplete() then
         local peerCovered = (recentPeerBroadcasts.invScan >= myInvTs) and ((nowGT - recentPeerBroadcasts.invAt) < SUPPRESS_WINDOW)
         if not peerCovered then
             Comms:BroadcastInventory()
@@ -853,16 +895,20 @@ function Comms:OnMessageReceived(msg, sender)
         end
 
     elseif cmd == "INV_META" then
+        self.lastInvMsgAt = time()
         local scanTime = tonumber(parts[2]) or 0
         local scannedBy = UnescapeStr(parts[3])
         local gold = tonumber(parts[4]) or 0
         local numTabs = tonumber(parts[5]) or 0
-        local windowScan = (parts[6] == "1")
+        local entryCount = tonumber(parts[7])
+        local windowScan = (parts[6] == "1") and entryCount ~= nil
         if scanTime == 0 then return end
 
         local prevLastScan = (VM.db.inventory and VM.db.inventory.lastScan) or 0
         if scanTime < prevLastScan then return end
-        if scanTime > prevLastScan and not AcceptVaultSnapshot(parts[6]) then
+        -- The same snapshot again while our copy misses entries: start over with it
+        local refill = (scanTime == prevLastScan) and windowScan and not self:IsVaultComplete()
+        if scanTime > prevLastScan and not AcceptVaultSnapshot(parts[6], entryCount) then
             RememberRejectedScan(scanTime, scannedBy, sender)
             return
         end
@@ -877,7 +923,12 @@ function Comms:OnMessageReceived(msg, sender)
             scanTime = nowServer
         end
 
-        if scanTime > prevLastScan then
+        if refill then
+            VM.db.inventory.tabs = {}
+            VM.db.inventory.expectedEntries = entryCount
+            VM.db.inventory.lastSyncedFrom = sender
+            ScheduleVaultCompletenessCheck(60)
+        elseif scanTime > prevLastScan then
             VM.db.inventory.lastScan = scanTime
             VM.db.inventory.lastScanTime = scanTime
             VM.db.inventory.lastScanBy = scannedBy
@@ -886,7 +937,9 @@ function Comms:OnMessageReceived(msg, sender)
             VM.db.inventory.gold = gold
             if numTabs > 0 then VM.db.inventory.numTabs = numTabs end
             VM.db.inventory.windowScan = windowScan or nil
+            VM.db.inventory.expectedEntries = windowScan and entryCount or nil
             VM.db.inventory.tabs = {}
+            ScheduleVaultCompletenessCheck(60)
             VM.db.vault = VM.db.inventory
             if VM.db.scanMetadata then
                 VM.db.scanMetadata.lastScan = scanTime
@@ -919,6 +972,7 @@ function Comms:OnMessageReceived(msg, sender)
         end
 
     elseif cmd == "INV_DELTA" then
+        self.lastInvMsgAt = time()
         local base = tonumber(parts[2]) or 0
         local newTs = tonumber(parts[3]) or 0
         local scanBy = UnescapeStr(parts[4] or "")
@@ -928,7 +982,8 @@ function Comms:OnMessageReceived(msg, sender)
         local count = tonumber(parts[8]) or 0
         local inv = VM.db.inventory
         if not inv or base == 0 or newTs == 0 then return end
-        if newTs > (inv.lastScan or 0) and not AcceptVaultSnapshot(parts[14]) then
+        local deltaEntries = tonumber(parts[15])
+        if newTs > (inv.lastScan or 0) and not AcceptVaultSnapshot(parts[14], deltaEntries) then
             RememberRejectedScan(newTs, scanBy, sender)
             return
         end
@@ -941,7 +996,10 @@ function Comms:OnMessageReceived(msg, sender)
             inv.lastScanBy, inv.scannedBy = scanBy, scanBy
             inv.lastSyncedFrom = sender
             inv.deltaBase = base
-            if parts[14] == "1" then inv.windowScan = true end
+            if parts[14] == "1" and deltaEntries then
+                inv.windowScan = true
+                inv.expectedEntries = deltaEntries
+            end
             if gold > 0 then inv.gold = gold end
         elseif not (inv.lastScan == newTs and inv.deltaBase == base) then
             -- Built on a snapshot this client does not have: wait for the full snapshot via HELLO sync
@@ -983,10 +1041,13 @@ function Comms:OnMessageReceived(msg, sender)
                 if eq ~= "" and not it.equipSlot then it.equipSlot = eq end
             end
         end
+        -- All lines of a delta arrive within seconds; a missing one leaves the count off
+        if inv.expectedEntries then ScheduleVaultCompletenessCheck(20) end
         MarkDataReceived()
         ScheduleUIRefresh()
 
     elseif cmd == "INV_TAB" then
+        self.lastInvMsgAt = time()
         local scanTime = tonumber(parts[2]) or 0
         local tabIdx = tonumber(parts[3])
         local tabName = UnescapeStr(parts[4])
@@ -1034,6 +1095,7 @@ function Comms:OnMessageReceived(msg, sender)
         end
 
     elseif cmd == "INV_ITEM" then
+        self.lastInvMsgAt = time()
         local scanTime = tonumber(parts[2]) or 0
         local tabIdx = tonumber(parts[3])
         local itemID = tonumber(parts[4])
@@ -1553,19 +1615,21 @@ function Comms:BroadcastInventoryDelta(delta)
     local gold = math.floor(tonumber(inv.gold) or 0)
     -- "1" = complete scan with the Guild Bank window open (older builds ignore the extra field)
     local marker = inv.windowScan and "1" or ""
+    -- Field 15: item entries of the vault after this delta (lets receivers notice a lost line)
+    local entries = inv.windowScan and tostring(CountVaultEntries(inv)) or ""
     if #delta.changes == 0 then
-        self:SendRaw(string.format("INV_DELTA|%d|%d|%s|%d|0|0|0||||||%s", math.floor(delta.base), math.floor(inv.lastScan), EscapeStr(scanBy), gold, marker))
+        self:SendRaw(string.format("INV_DELTA|%d|%d|%s|%d|0|0|0||||||%s|%s", math.floor(delta.base), math.floor(inv.lastScan), EscapeStr(scanBy), gold, marker, entries))
         return
     end
     for _, ch in ipairs(delta.changes) do
         local it = ch.item or {}
         local itemIDNum = math.floor(tonumber(it.itemID) or 0)
         local keyStr = (itemIDNum > 0) and tostring(itemIDNum) or tostring(ch.key)
-        self:SendRaw(string.format("INV_DELTA|%d|%d|%s|%d|%d|%s|%d|%s|%s|%d|%s|%s|%s",
+        self:SendRaw(string.format("INV_DELTA|%d|%d|%s|%d|%d|%s|%d|%s|%s|%d|%s|%s|%s|%s",
             math.floor(delta.base), math.floor(inv.lastScan), EscapeStr(scanBy), gold,
             tonumber(ch.tab) or 1, EscapeStr(keyStr), ch.removed and 0 or math.floor(tonumber(it.count) or 1),
             EscapeStr(it.name or ""), EscapeStr(it.icon or ""), math.floor(tonumber(it.ahPrice) or 0),
-            EscapeStr(it.itemType or ""), EscapeStr(it.equipSlot or ""), marker))
+            EscapeStr(it.itemType or ""), EscapeStr(it.equipSlot or ""), marker, entries))
     end
 end
 
@@ -1584,7 +1648,10 @@ function Comms:BroadcastInventory(delta)
     local scanBy = inv.lastScanBy or inv.scannedBy or UnitName("player")
     local gold = math.floor(tonumber(inv.gold) or 0)
     local numTabs = math.floor(tonumber(inv.numTabs) or 1)
-    self:SendRaw(string.format("INV_META|%d|%s|%d|%d|%s", math.floor(inv.lastScan), EscapeStr(scanBy), gold, numTabs, inv.windowScan and "1" or ""))
+    -- Fields 6/7: complete scan at the bank + number of item entries (receivers check they got them all)
+    local complete = inv.windowScan and self:IsVaultComplete()
+    self:SendRaw(string.format("INV_META|%d|%s|%d|%d|%s|%s", math.floor(inv.lastScan), EscapeStr(scanBy), gold, numTabs,
+        complete and "1" or "", complete and tostring(CountVaultEntries(inv)) or ""))
     for tabIdx, tabData in pairs(inv.tabs or {}) do
         local isPurchased = (tabData.isPurchased ~= false) and 1 or 0
         self:SendRaw(string.format("INV_TAB|%d|%d|%s|%s|%d",

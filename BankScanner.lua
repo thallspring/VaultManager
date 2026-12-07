@@ -1044,6 +1044,7 @@ function Scanner:ScanBank()
         inv.lastScanBy, inv.scannedBy = pName, pName
         inv.lastSyncedFrom = nil
         inv.windowScan = true
+        inv.expectedEntries = nil
         inv.contentSig = contentSig
         if bankMoney > 0 then inv.gold = bankMoney end
         if VM.db.scanMetadata and VM.db.scanMetadata ~= inv then

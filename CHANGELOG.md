@@ -6,6 +6,9 @@ All notable changes to **Vault Manager** will be documented in this file.
 
 ## [1.6.4] - Unreleased
 
+### Fixed
+- Items could still disappear from the vault when a member missed part of a vault update (for example while zoning or logging out) and passed the incomplete copy on. Vault updates now say how many items they hold: an incomplete copy is never passed on and is fetched again from a guildmate who has the full vault. Members on 1.6.3 and older can still pass on an incomplete vault among themselves until they update.
+
 ## [1.6.3] - 2026-12-06
 
 ### Fixed

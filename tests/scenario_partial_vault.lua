@@ -13,7 +13,7 @@ local function sent(prefix) for _, m in ipairs(M.sent) do if m:find("^" .. prefi
 M.sent = {}
 M.bank.open = true; GuildBankFrame:Hide(); GuildBankFrame:Show(); M.advance(6)
 local meta = sent("INV_META")
-check("complete scan published with marker", countItems() == 2 and meta and meta:find("^INV_META|%d+|[^|]*|%d+|%d+|1|"))
+check("complete scan published with marker", countItems() == 2 and meta and meta:find("^INV_META|%d+|[^|]*|%d+|%d+|1|2|"))
 VM.BankScanner:SetBankOpen(false, "test"); GuildBankFrame:Hide(); M.advance(1)
 local good = VM.db.inventory.lastScan
 M.epoch = M.epoch + 3600   -- peers' snapshots below are newer, not in the future
@@ -35,7 +35,7 @@ recv(string.format("INV_DELTA|%d|%d|Otto|100|1|14047|0||||||", good, good + 200)
 check("unmarked delta ignored", VM.db.inventory.lastScan == good and countItems() == 2)
 
 -- 5) A complete scan from a 1.6.3 member: accepted
-recv(string.format("INV_META|%d|Mango|100|1|1", good + 300), "Mango Tidecaller")
+recv(string.format("INV_META|%d|Mango|100|1|1|1", good + 300), "Mango Tidecaller")
 recv(string.format("INV_TAB|%d|1|Tab 1|icon|1", good + 300), "Mango Tidecaller")
 recv(string.format("INV_ITEM|%d|1|19146|1|Devout Belt||icon|5000||", good + 300), "Mango Tidecaller")
 check("marked snapshot accepted", VM.db.inventory.lastScan == good + 300 and countItems() == 1 and VM.db.inventory.windowScan == true)
@@ -53,4 +53,39 @@ local before = VM.db.inventory.lastScan
 M.sent = {}
 M.bank.open = true; GuildBankFrame:Hide(); GuildBankFrame:Show(); M.advance(15)
 check("scan with missing item data not published", not sent("INV_META") and not sent("INV_DELTA") and VM.db.inventory.lastScan == before)
+-- 8) A 1.6.3 snapshot (marker but no entry count) does not replace a vault we have
+M.bank.tabs[1][4] = nil
+VM.BankScanner:SetBankOpen(false, "test"); GuildBankFrame:Hide(); M.advance(1)
+M.bank.open = true; GuildBankFrame:Hide(); GuildBankFrame:Show(); M.advance(6)
+VM.BankScanner:SetBankOpen(false, "test"); GuildBankFrame:Hide(); M.advance(1)
+local mine = VM.db.inventory.lastScan
+check("own scan restored the full vault", countItems() == 2)
+M.epoch = M.epoch + 600
+recv(string.format("INV_META|%d|Roktar|100|1|1", mine + 10), "Roktar Steelhoof")
+check("marker without entry count refused", VM.db.inventory.lastScan == mine and countItems() == 2)
+
+-- 9) Messages lost during a transfer: the copy is incomplete, never passed on, and asked for again
+local ts = mine + 20
+recv(string.format("INV_META|%d|Guldanny|100|1|1|3", ts), "Guldanny Thebeater")
+recv(string.format("INV_TAB|%d|1|Tab 1|icon|1", ts), "Guldanny Thebeater")
+recv(string.format("INV_ITEM|%d|1|19146|1|Devout Belt||icon|5000||", ts), "Guldanny Thebeater")
+recv(string.format("INV_ITEM|%d|1|14047|20|Runecloth||icon|400||", ts), "Guldanny Thebeater")
+check("copy with a lost item is incomplete", VM.db.inventory.lastScan == ts and not VM.Comms:IsVaultComplete())
+check("transfer still arriving: known time unchanged", VM.Comms:GetKnownInvTs() == ts)
+M.epoch = M.epoch + 30
+check("incomplete copy reports an older time", VM.Comms:GetKnownInvTs() == ts - 1)
+M.sent = {}
+recv(string.format("HELLO|9|1|%d|0|0|0|0|1.6.4||0", ts - 500), "Sukker Numse"); M.advance(10)
+check("incomplete copy not passed on", not sent("INV_META"))
+recv(string.format("INV_META|%d|Guldanny|100|1|1|3", ts), "Guldanny Thebeater")
+recv(string.format("INV_TAB|%d|1|Tab 1|icon|1", ts), "Guldanny Thebeater")
+recv(string.format("INV_ITEM|%d|1|19146|1|Devout Belt||icon|5000||", ts), "Guldanny Thebeater")
+recv(string.format("INV_ITEM|%d|1|14047|20|Runecloth||icon|400||", ts), "Guldanny Thebeater")
+recv(string.format("INV_ITEM|%d|1|2589|5|Linen Cloth||icon|10||", ts), "Guldanny Thebeater")
+check("resent snapshot completes the copy", VM.Comms:IsVaultComplete() and countItems() == 3)
+check("complete copy reports its real time", VM.Comms:GetKnownInvTs() >= ts)
+
+-- 10) A delta line lost: the entry count no longer matches
+recv(string.format("INV_DELTA|%d|%d|Guldanny|100|1|19146|0||||||1|1", ts, ts + 5), "Guldanny Thebeater")
+check("delta with a lost line is incomplete", VM.db.inventory.lastScan == ts + 5 and not VM.Comms:IsVaultComplete())
 M.dumpErrors()

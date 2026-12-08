@@ -53,6 +53,9 @@ local before = VM.db.inventory.lastScan
 M.sent = {}
 M.bank.open = true; GuildBankFrame:Hide(); GuildBankFrame:Show(); M.advance(15)
 check("scan with missing item data not published", not sent("INV_META") and not sent("INV_DELTA") and VM.db.inventory.lastScan == before)
+local noticed = false
+for _, l in ipairs(M.prints or {}) do if tostring(l):find("Vault contents not updated", 1, true) then noticed = true end end
+check("player at the bank is told the vault was not updated", noticed)
 -- 8) A 1.6.3 snapshot (marker but no entry count) does not replace a vault we have
 M.bank.tabs[1][4] = nil
 VM.BankScanner:SetBankOpen(false, "test"); GuildBankFrame:Hide(); M.advance(1)

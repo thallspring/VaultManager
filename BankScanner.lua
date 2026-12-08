@@ -1042,6 +1042,11 @@ function Scanner:ScanBank()
     -- view) would look like missing items and replace everybody's copy with a smaller vault
     if hasPendingItems or hasUnreadableTab then
         VM:LogDebug("ScanBank: incomplete scan (" .. (hasPendingItems and "item data not loaded" or "tab not viewable") .. "), vault not replaced")
+        -- Tell the player at the bank once per visit (a remote session never gets here)
+        if hasPendingItems and Scanner.incompleteNoticeSession ~= Scanner.sessionId then
+            Scanner.incompleteNoticeSession = Scanner.sessionId
+            VM:Print("|cffffaa00Vault contents not updated: some Guild Bank items had not loaded yet. Click Scan Now to try again.|r")
+        end
         self.scanState = "STALE"
         if bankMoney > 0 and VM.db.inventory then
             VM.db.inventory.gold = bankMoney

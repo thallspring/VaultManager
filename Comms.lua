@@ -1630,7 +1630,7 @@ function Comms:BroadcastInventoryDelta(delta)
             math.floor(delta.base), math.floor(inv.lastScan), EscapeStr(scanBy), gold,
             tonumber(ch.tab) or 1, EscapeStr(keyStr), ch.removed and 0 or math.floor(tonumber(it.count) or 1),
             EscapeStr(it.name or ""), EscapeStr(it.icon or ""), math.floor(tonumber(it.ahPrice) or 0),
-            EscapeStr(it.itemType or ""), EscapeStr(it.equipSlot or ""), marker, entries))
+            EscapeStr(it.itemType or ""), EscapeStr(VM:CleanEquipSlot(it.equipSlot) or ""), marker, entries))
     end
 end
 
@@ -1666,7 +1666,7 @@ function Comms:BroadcastInventory(delta)
                         itemIDNum, math.floor(tonumber(item.count) or 1),
                         EscapeStr(item.name), EscapeStr(linkStr), EscapeStr(item.icon),
                         math.floor(tonumber(item.ahPrice) or 0),
-                        EscapeStr(item.itemType or ""), EscapeStr(item.equipSlot or ""))
+                        EscapeStr(item.itemType or ""), EscapeStr(VM:CleanEquipSlot(item.equipSlot) or ""))
                 end
                 local payload = BuildInvItem(item.link or "")
                 if #payload > maxLen and itemIDNum > 0 then

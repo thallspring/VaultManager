@@ -4,11 +4,15 @@
 
 All notable changes to **Vault Manager** will be documented in this file.
 
-## [1.6.5] - Unreleased
+## [1.6.5] - 2026-12-08
+
+### Changed
+- When you are at the Guild Bank and some items have not loaded yet, Vault Manager now tells you in chat that the vault contents were not updated, so you can click *Scan Now* again.
 
 ### Fixed
 - After a vault sync from some members, reagents, recipes, food and other items were all listed under *Gear*. Newer game clients mark items that are not worn in a way Vault Manager read as gear; such items are now sorted correctly again, also for categories remembered from before.
 - Item details (type, stack size, vendor price) are now also read on game clients that only offer the newer item functions.
+- Vault syncs no longer pass on the newer clients' "not worn" item marking, so members on any version sort shared items correctly.
 
 ## [1.6.4] - 2026-12-07
 

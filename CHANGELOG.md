@@ -6,6 +6,10 @@ All notable changes to **Vault Manager** will be documented in this file.
 
 ## [1.6.5] - Unreleased
 
+### Fixed
+- After a vault sync from some members, reagents, recipes, food and other items were all listed under *Gear*. Newer game clients mark items that are not worn in a way Vault Manager read as gear; such items are now sorted correctly again, also for categories remembered from before.
+- Item details (type, stack size, vendor price) are now also read on game clients that only offer the newer item functions.
+
 ## [1.6.4] - 2026-12-07
 
 ### Fixed

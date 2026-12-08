@@ -1,4 +1,9 @@
 local _, VM = ...
+-- Newer clients only offer C_Item.GetItemInfo (same return values); looked up on every call
+local function GetItemInfo(...)
+    local f = _G.GetItemInfo or (C_Item and C_Item.GetItemInfo)
+    if f then return f(...) end
+end
 VM.UI = {}
 local UI = VM.UI
 
@@ -2368,7 +2373,23 @@ end
 
 -- Categories this client has worked out with complete item data, per item ID. A synced vault
 -- snapshot replaces all item entries, so this keeps the right category across syncs.
+-- Version 2: categories worked out before 1.6.5 may say "Gear" for anything a newer client marked
+-- as "INVTYPE_NON_EQUIP_IGNORE"; they are worked out again once
+local ITEM_CATS_VERSION = 2
+local function ResetStaleCategories()
+    if not VM.db or VM.db.itemCatsVersion == ITEM_CATS_VERSION then return end
+    VM.db.itemCats = {}
+    for _, t in pairs((VM.db.inventory and VM.db.inventory.tabs) or {}) do
+        for _, it in pairs(t.items or {}) do
+            it.cachedCategory = nil
+            if VM:CleanEquipSlot(it.equipSlot) == nil then it.equipSlot = nil end
+        end
+    end
+    VM.db.itemCatsVersion = ITEM_CATS_VERSION
+end
+
 local function KnownCategoryFor(numID)
+    ResetStaleCategories()
     local cats = VM.db and VM.db.itemCats
     local c = cats and numID and cats[numID]
     return (c and VALID_CACHED_CATEGORIES[c]) and c or nil
@@ -2394,7 +2415,8 @@ local function GetItemCategory(item)
     end
 
     local itemType = (item.itemType and item.itemType ~= "") and item.itemType or nil
-    local equipSlot = (item.equipSlot and item.equipSlot ~= "") and item.equipSlot or nil
+    -- Stored/synced data may hold "INVTYPE_NON_EQUIP_IGNORE" (not worn) from newer clients
+    local equipSlot = VM:CleanEquipSlot(item.equipSlot)
 
     local numID = tonumber(item.itemID)
     if not numID and item.link and type(item.link) == "string" then
@@ -2433,7 +2455,7 @@ local function GetItemCategory(item)
                         if not foundType and KNOWN_ITEM_TYPES[val] then
                             foundType = val
                         end
-                        if not foundEquip and val:find("^INVTYPE_") then
+                        if not foundEquip and VM:CleanEquipSlot(val) then
                             foundEquip = val
                         end
                     end

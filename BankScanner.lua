@@ -1,4 +1,9 @@
 local _, VM = ...
+-- Newer clients only offer C_Item.GetItemInfo (same return values); looked up on every call
+local function GetItemInfo(...)
+    local f = _G.GetItemInfo or (C_Item and C_Item.GetItemInfo)
+    if f then return f(...) end
+end
 VM.BankScanner = {}
 local Scanner = VM.BankScanner
 
@@ -962,7 +967,7 @@ function Scanner:ScanBank()
                                                                     val == "Trade Goods" or val == "Reagent" or val == "Recipe") then
                                                 scannedType = val
                                             end
-                                            if not scannedEquip and val:find("^INVTYPE_") then
+                                            if not scannedEquip and VM:CleanEquipSlot(val) then
                                                 scannedEquip = val
                                             end
                                         end

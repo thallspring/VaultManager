@@ -1,4 +1,9 @@
 local _, VM = ...
+-- Newer clients only offer C_Item.GetItemInfo (same return values); looked up on every call
+local function GetItemInfo(...)
+    local f = _G.GetItemInfo or (C_Item and C_Item.GetItemInfo)
+    if f then return f(...) end
+end
 VM.Comms = {}
 local Comms = VM.Comms
 
@@ -1037,8 +1042,8 @@ function Comms:OnMessageReceived(msg, sender)
                 if ah > 0 then it.ahPrice = ah end
                 local iType = UnescapeStr(parts[12] or "")
                 if iType ~= "" and iType ~= "Other" and not it.itemType then it.itemType = iType end
-                local eq = UnescapeStr(parts[13] or "")
-                if eq ~= "" and not it.equipSlot then it.equipSlot = eq end
+                local eq = VM:CleanEquipSlot(UnescapeStr(parts[13] or ""))
+                if eq and not it.equipSlot then it.equipSlot = eq end
             end
         end
         -- All lines of a delta arrive within seconds; a missing one leaves the count off
@@ -1116,7 +1121,7 @@ function Comms:OnMessageReceived(msg, sender)
         VM.db.inventory.tabs[tabIdx] = VM.db.inventory.tabs[tabIdx] or { name = "Tab " .. tabIdx, isPurchased = true, items = {} }
         -- "Other" is a fallback for missing item data on the sender, not a real item type
         local syncItemType = (itemType ~= "" and itemType ~= "Other") and itemType or nil
-        local syncEquipSlot = (equipSlot ~= "") and equipSlot or nil
+        local syncEquipSlot = VM:CleanEquipSlot(equipSlot)
         if (not syncItemType or not syncEquipSlot) and GetItemInfo then
             local lookup = (rawItemLink ~= "") and rawItemLink or (itemID and itemID ~= 0 and itemID)
             if lookup then
@@ -1129,11 +1134,7 @@ function Comms:OnMessageReceived(msg, sender)
                     end
                 end
                 if not syncEquipSlot then
-                    if type(r8) == "string" and r8:find("^INVTYPE_") then
-                        syncEquipSlot = r8
-                    elseif type(r9) == "string" and r9:find("^INVTYPE_") then
-                        syncEquipSlot = r9
-                    end
+                    syncEquipSlot = VM:CleanEquipSlot(r9) or VM:CleanEquipSlot(r8)
                 end
             end
         end

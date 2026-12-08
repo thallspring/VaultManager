@@ -1,10 +1,15 @@
 local ADDON_NAME, VM = ...
+-- Newer clients only offer C_Item.GetItemInfo (same return values); looked up on every call
+local function GetItemInfo(...)
+    local f = _G.GetItemInfo or (C_Item and C_Item.GetItemInfo)
+    if f then return f(...) end
+end
 _G.VaultManager = VM
 
 VM.PREFIX = "VMGR_V1"
 VM.VERSION = 9
 -- Development build marker: set to e.g. "1.6.0-dev.1 (date)" while testing, nil for releases
-VM.BUILD = "1.6.5-dev.4 (2026-12-07)"
+VM.BUILD = "1.6.5-dev.5 (2026-12-08)"
 VM.OFFICER_MAX_RANK_INDEX = 1
 -- Admin ranks (by index, never by name): 0 = Guild Master, 1 = the guild's built-in officer rank.
 -- Only admin ranks may change Vault Manager configuration (officer ranks, tab rules, guild reset).
@@ -400,6 +405,15 @@ local function DeepCopyDefaults(dst, src)
             dst[k] = v
         end
     end
+end
+
+-- Equip slot of an item, or nil for items that are not worn. Newer clients report
+-- "INVTYPE_NON_EQUIP_IGNORE" for everything else (reagents, recipes, food ...), which must not count as gear.
+function VM:CleanEquipSlot(slot)
+    if type(slot) ~= "string" or slot == "" then return nil end
+    if not slot:find("^INVTYPE_") then return nil end
+    if slot == "INVTYPE_NON_EQUIP_IGNORE" or slot == "INVTYPE_NON_EQUIP" then return nil end
+    return slot
 end
 
 function VM:NormalizeName(name)

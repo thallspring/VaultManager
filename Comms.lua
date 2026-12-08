@@ -502,9 +502,23 @@ end
 
 -- Who approved the current data epoch. A Guild Master can vouch for it themselves when the name was
 -- never stored on this client (receivers only accept an epoch approved by the Guild Master).
+local function CurrentGuildMasterName()
+    if VM:IsGuildMaster() then return VM:CanonicalActor(VM:GetPlayerName()) end
+    if VM:IsAdmin() then return VM:GetGuildMasterName() end
+end
+
 function Comms:GetEpochApprover()
     local by = VM.db and VM.db.epochApprovedBy
-    if by and by ~= "" then return by end
+    if by and by ~= "" then
+        -- Receivers only accept an approver who is Guild Master now. When the guild leadership moved
+        -- since the reset, the current Guild Master vouches for it instead (the stored name is kept)
+        local rank = VM:GetRankIndexForName(by)
+        if rank ~= 0 and VM.db.rosterCache and next(VM.db.rosterCache) then
+            local gm = CurrentGuildMasterName()
+            if gm and gm ~= "" then return gm end
+        end
+        return by
+    end
     if not (VM.db and (VM.db.dbEpoch or 1) > 1) then return nil end
     -- Resets made before the approver was stored (all characters of an account share this data):
     -- the current Guild Master vouches for the epoch. Receivers still verify the name is rank 0.

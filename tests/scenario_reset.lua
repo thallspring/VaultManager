@@ -104,3 +104,19 @@ M.playerRank = 3; M.playerName = "Mango"
 VMr.db.dbEpoch = 1
 recv(offRelay:gsub("|Test Guild$", ""), "Thallock")
 check("member adopts the officer's re-announced reset", VMr.db.dbEpoch == relayEpoch)
+
+-- The Guild Master who approved the reset handed over leadership: re-announces name the current Guild Master
+M.playerRank = 1; M.playerName = "Thallock"
+VMr.db.dbEpoch = relayEpoch
+VMr.db.epochApprovedBy = "Thallock"
+M.sent = {}
+M.advance(70)
+recv(string.format("VER|8|%d|1.6.5||0|0|0", 1), "Mango")
+M.advance(5)
+local moved
+for _, m in ipairs(M.sent) do if m:find("^EPOCH|") then moved = m end end
+check("former Guild Master as approver is replaced by the current one", moved ~= nil and moved:find("^EPOCH|%d+|Boss Master|") ~= nil and VMr.db.epochApprovedBy == "Thallock")
+M.playerRank = 3; M.playerName = "Mango"
+VMr.db.dbEpoch = 1
+recv(moved:gsub("|Test Guild$", ""), "Thallock")
+check("member adopts the reset after the leadership change", VMr.db.dbEpoch == relayEpoch)

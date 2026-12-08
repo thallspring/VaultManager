@@ -6,6 +6,9 @@ All notable changes to **Vault Manager** will be documented in this file.
 
 ## [1.6.6] - Unreleased
 
+### Fixed
+- Members who missed a guild-wide reset could not catch up when the Guild Master who approved it had since handed over leadership; officers kept re-sending the reset without effect. The current Guild Master now vouches for the earlier reset.
+
 ## [1.6.5] - 2026-12-08
 
 ### Changed

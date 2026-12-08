@@ -59,7 +59,7 @@ Detailed per-build history and the old audit brief: `docs/DEVLOG.md` (read only 
 ## 7. Open points
 * Vault snapshots: only complete scans at the bank are shared, marked `1` (`INV_META` field 6, `INV_DELTA` field 14) plus the item entry count (`INV_META` field 7, `INV_DELTA` field 15, since 1.6.4). Clients with vault data refuse newer snapshots without both; incomplete received copies are not relayed and are requested again (`Comms:IsVaultComplete`).
 * In game: the unattributed merge works (officer characters only; 11 of 12 removed); TRANSFER twins (in 1.6.4) untested.
-* Untested in game: 1.6.6-dev.2 reset re-send after a Guild Master change.
+* In game OK: 1.6.6-dev.2 reset re-send after a Guild Master change (member on epoch 1 caught up to epoch 3).
 * Untested in game: 1.6.5 chat notice for an incomplete scan at the bank and sender-side equip slot cleaning.
 * In game OK: 1.6.5-dev.5 item categories with the C_Item.GetItemInfo wrapper (own scan + display after pull).
 * Untested in game: 1.6.4 (entry count / incomplete copies; log names loaded late: deferral, naming unattributed entries, merge of double bookings; released untested at the user's request); 1.6.3 (partial-vault protection, released untested at the user's request); everything from `1.6.2` (window-only vault scans, held-deposit transfers); bag highlighting for Guild Needs was postponed by the user.

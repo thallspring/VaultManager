@@ -4,6 +4,8 @@
 
 All notable changes to **Vault Manager** will be documented in this file.
 
+## [1.6.7] - Unreleased
+
 ## [1.6.6] - 2026-12-09
 
 ### Fixed

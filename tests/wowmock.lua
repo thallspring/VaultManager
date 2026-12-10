@@ -56,14 +56,26 @@ methods.IsEnabled = function(self) return self.__enabled end
 methods.SetEnabled = function(self, v) self.__enabled = v and true or false end
 methods.GetChecked = function(self) return self.__checked end
 methods.SetChecked = function(self, v) self.__checked = v end
-methods.GetPoint = function(self) return "CENTER", nil, "CENTER", 0, 0 end
+methods.GetPoint = function(self, i)
+    local p = self.__points and self.__points[i or 1]
+    if p then return unpack(p) end
+    return "CENTER", nil, "CENTER", 0, 0
+end
+methods.SetPoint = function(self, point, rel, relPoint, x, y)
+    if type(rel) == "number" then rel, relPoint, x, y = nil, point, rel, relPoint end
+    self.__points = self.__points or {}
+    table.insert(self.__points, { point, rel or self.__parent, relPoint or point, x or 0, y or 0 })
+end
+methods.ClearAllPoints = function(self) self.__points = {} end
+methods.GetNumPoints = function(self) return self.__points and #self.__points or 0 end
+methods.SetParent = function(self, p) self.__parent = p end
 methods.GetWidth = function() return 100 end
 methods.GetHeight = function() return 100 end
 methods.GetStringWidth = function() return 50 end
 methods.GetScale = function() return 1 end
 methods.GetEffectiveScale = function() return 1 end
 methods.GetName = function(self) return self.__name end
-methods.GetParent = function(self) return UIParent end
+methods.GetParent = function(self) return self.__parent or UIParent end
 methods.GetFrameLevel = function() return 1 end
 methods.GetVerticalScroll = function() return 0 end
 methods.GetVerticalScrollRange = function() return 0 end
@@ -89,6 +101,7 @@ methods.Click = function(self) if self.__scripts.OnClick and self.__enabled then
 
 _G.CreateFrame = function(kind, name, parent, template)
     local f = Proxy(kind, name)
+    f.__parent = parent
     table.insert(M.frames, f)
     return f
 end

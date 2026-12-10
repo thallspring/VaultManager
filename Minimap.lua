@@ -24,10 +24,24 @@ local MINIMAP_SHAPES = {
     ["TRICORNER-BOTTOMRIGHT"] = { true, true, true, false },
 }
 
+-- A minimap addon (e.g. a button grouping/flyout) took the button over: it re-parented or
+-- re-anchored it. Leave its placement alone, otherwise every refresh pulls it back to the rim.
+local function IsManagedElsewhere()
+    if not minimapBtn then return false end
+    if minimapBtn.GetParent and minimapBtn:GetParent() ~= Minimap then return true end
+    if minimapBtn.GetNumPoints and (tonumber(minimapBtn:GetNumPoints()) or 0) > 0 then
+        local _, rel = minimapBtn:GetPoint(1)
+        if rel ~= nil and rel ~= Minimap then return true end
+    end
+    return false
+end
+MM.IsManagedElsewhere = IsManagedElsewhere
+
 -- Places the button on the outer rim of the minimap, following its real size and shape
--- (round, square or custom shapes from minimap addons)
-local function UpdatePosition(angleDeg)
+-- (round, square or custom shapes from minimap addons). force = the player is dragging it.
+local function UpdatePosition(angleDeg, force)
     if not minimapBtn then return end
+    if not force and IsManagedElsewhere() then return end
     local rad = math.rad(angleDeg or 220)
     local x, y = math.cos(rad), math.sin(rad)
     local q = 1
@@ -112,9 +126,11 @@ function MM:SyncVisibility()
     end
 
     if minimapBtn then
-        UpdatePosition(VM.db.minimap.angle)
-        local level = math.max(15, (Minimap and Minimap.GetFrameLevel and Minimap:GetFrameLevel() or 0) + 10)
-        minimapBtn:SetFrameLevel(level)
+        if not IsManagedElsewhere() then
+            UpdatePosition(VM.db.minimap.angle)
+            local level = math.max(15, (Minimap and Minimap.GetFrameLevel and Minimap:GetFrameLevel() or 0) + 10)
+            minimapBtn:SetFrameLevel(level)
+        end
         if hide then
             minimapBtn:Hide()
         else
@@ -136,6 +152,7 @@ function MM:ResetPosition()
     if not minimapBtn then
         self:Create()
     else
+        UpdatePosition(220, true)
         self:SyncVisibility()
     end
 end
@@ -275,8 +292,9 @@ function MM:Create()
     badgeText:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
     minimapBtn.badgeText = badgeText
 
-    -- Drag around the minimap
+    -- Drag around the minimap (not while a minimap addon holds the button in its own layout)
     minimapBtn:SetScript("OnDragStart", function(self)
+        if IsManagedElsewhere() then return end
         self.isDragging = true
         self:SetScript("OnUpdate", function()
             local mx, my = Minimap:GetCenter()
@@ -288,7 +306,7 @@ function MM:Create()
                 VM.db.minimap = VM.db.minimap or {}
                 VM.db.minimap.angle = angle
             end
-            UpdatePosition(angle)
+            UpdatePosition(angle, true)
         end)
     end)
 

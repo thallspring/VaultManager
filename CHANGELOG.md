@@ -6,6 +6,9 @@ All notable changes to **Vault Manager** will be documented in this file.
 
 ## [1.6.7] - Unreleased
 
+### Fixed
+- With minimap addons that group buttons (such as EllesmereUI), the Vault Manager button no longer jumps back to the edge of the minimap whenever the guild roster updates; it stays where the minimap addon placed it.
+
 ## [1.6.6] - 2026-12-09
 
 ### Fixed

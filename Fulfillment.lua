@@ -825,6 +825,11 @@ function Fulfillment:OfferOwnPayment(reqID)
     local req = VM.db.requests[reqID]
     local owed = req and self:GetOwedAmount(req) or 0
     if owed <= 0 then return end
+    if ((GetMoney and GetMoney()) or 0) < owed then
+        -- Not enough gold in the bags: no popup, it stays as debt on the request
+        VM:Print(string.format("|cffffaa00You owe %s for your own request. You do not have that much gold with you; pay it later with Paid on the request.|r", VM:FormatMoney(owed)))
+        return
+    end
     VM:Print(string.format("|cffffaa00You owe %s for your own request. Pay it now, or later with Paid on the request.|r", VM:FormatMoney(owed)))
     if not StaticPopupDialogs or not StaticPopup_Show then return end
     StaticPopupDialogs["VAULTMANAGER_PAY_OWN"] = StaticPopupDialogs["VAULTMANAGER_PAY_OWN"] or {
@@ -840,8 +845,7 @@ function Fulfillment:OfferOwnPayment(reqID)
         hideOnEscape = true,
         preferredIndex = 3,
     }
-    local dlg = StaticPopup_Show("VAULTMANAGER_PAY_OWN", VM:FormatMoneyPlain(owed))
-    if dlg then dlg.data = { reqID = reqID } end
+    StaticPopup_Show("VAULTMANAGER_PAY_OWN", VM:FormatMoneyPlain(owed), nil, { reqID = reqID })
 end
 
 function Fulfillment:PayOwnRequest(reqID)
@@ -1962,8 +1966,9 @@ function Fulfillment:RemindHeldPayments()
         text = "You hold %s of member payments.\n\nDeposit it in the Guild Bank now?",
         button1 = "Deposit",
         button2 = "Later",
-        OnAccept = function(dlg)
-            local amt = dlg and dlg.data and dlg.data.amount or 0
+        OnAccept = function(dlg, data)
+            local d = data or (dlg and dlg.data)
+            local amt = d and d.amount or 0
             if amt > 0 and DepositGuildBankMoney then
                 DepositGuildBankMoney(amt)
                 VM:Print(string.format("Deposited %s. It is booked as a transfer of member payments once the bank log updates.", VM:FormatMoney(amt)))
@@ -1974,8 +1979,7 @@ function Fulfillment:RemindHeldPayments()
         hideOnEscape = true,
         preferredIndex = 3,
     }
-    local dlg = StaticPopup_Show("VAULTMANAGER_DEPOSIT_HELD", VM:FormatMoneyPlain(amount))
-    if dlg then dlg.data = { amount = amount } end
+    StaticPopup_Show("VAULTMANAGER_DEPOSIT_HELD", VM:FormatMoneyPlain(amount), nil, { amount = amount })
 end
 
 -- Guild Master at the bank: ask about suggested tab names (one at a time)
@@ -1984,8 +1988,7 @@ function Fulfillment:PromptTabRenames()
     for i = 1, 8 do
         local p = VM:GetPendingTabRename(i)
         if p and VM:CanRenameBankTab(i) then
-            local dlg = StaticPopup_Show("VAULTMANAGER_APPROVE_TAB_RENAME", p.by or "An officer", VM:FormatTabLabel(i), p.name)
-            if dlg then dlg.data = { tab = i } end
+            StaticPopup_Show("VAULTMANAGER_APPROVE_TAB_RENAME", p.by or "An officer", VM:FormatTabLabel(i), { tab = i })
             return
         end
     end

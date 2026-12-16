@@ -3096,8 +3096,7 @@ local function CreateRequestRow(content)
         elseif actionKey == "DEBT_WRITEOFF" then
             local owed = VM.Fulfillment:GetOwedAmount(req)
             local desc = string.format("%s owes %s for %dx %s", req.requester or "?", VM:FormatMoneyPlain(owed), req.count or 1, req.itemName or "Item")
-            local dlg = StaticPopup_Show and StaticPopup_Show("VAULTMANAGER_WRITEOFF_DEBT", desc, req.requester or "?")
-            if dlg then dlg.data = { reqID = req.id } end
+            if StaticPopup_Show then StaticPopup_Show("VAULTMANAGER_WRITEOFF_DEBT", desc, req.requester or "?", { reqID = req.id }) end
         elseif actionKey == "APPROVE_WITHDRAW" then
             VM.Fulfillment:ApproveAndWithdraw(req.id)
         elseif actionKey == "COD_RETURNED" then
@@ -3111,15 +3110,13 @@ local function CreateRequestRow(content)
                 local payTxt = (info.paid > 0)
                     and string.format("Give %s back to them yourself (trade or mail).", VM:FormatMoneyPlain(info.paid))
                     or "Nothing was paid, so only the sale is cancelled."
-                local dlg = StaticPopup_Show("VAULTMANAGER_REFUND", desc, payTxt)
-                if dlg then dlg.data = { reqID = req.id } end
+                StaticPopup_Show("VAULTMANAGER_REFUND", desc, payTxt, { reqID = req.id })
             end
         elseif actionKey == "COMPLETE" then
             local due = req.isGoldRequest and 0 or VM.Fulfillment:GetExpectedMemberPayment(req)
             if due > 0 and StaticPopup_Show then
                 local desc = string.format("%dx %s for %s", req.count or 1, req.itemName or "Item", req.requester or "?")
-                local dlg = StaticPopup_Show("VAULTMANAGER_COMPLETE_MANUAL", desc, VM:FormatMoneyPlain(due))
-                if dlg then dlg.data = { reqID = req.id } end
+                StaticPopup_Show("VAULTMANAGER_COMPLETE_MANUAL", desc, VM:FormatMoneyPlain(due), { reqID = req.id })
             else
                 VM.Fulfillment:CompleteManually(req.id, true)
             end
@@ -3135,10 +3132,8 @@ local function CreateRequestRow(content)
                     req.count or 1, req.itemName or "Item", req.requester or "?")
             end
             local departed = VM:NormalizeName(req.preparedBy or "?")
-            local dlg = StaticPopup_Show and StaticPopup_Show("VAULTMANAGER_WRITEOFF", desc, departed)
-            if dlg then
-                dlg.data = { reqID = req.id }
-            else
+            local dlg = StaticPopup_Show and StaticPopup_Show("VAULTMANAGER_WRITEOFF", desc, departed, { reqID = req.id })
+            if not dlg then
                 VM.Fulfillment:WriteOffRequest(req.id)
             end
         end
@@ -3825,10 +3820,7 @@ local function CreateLedgerRow(content)
     row.deleteBtn:SetScript("OnClick", function()
         local tx = row.txData
         if not tx or tx.isDerived then return end
-        local dlg = StaticPopup_Show and StaticPopup_Show("VAULTMANAGER_DELETE_TX", DescribeTxPlain(tx))
-        if dlg then
-            dlg.data = { txID = tx.id }
-        end
+        if StaticPopup_Show then StaticPopup_Show("VAULTMANAGER_DELETE_TX", DescribeTxPlain(tx), nil, { txID = tx.id }) end
     end)
 
     row.pairBtn:SetScript("OnClick", function()
@@ -3845,10 +3837,7 @@ local function CreateLedgerRow(content)
         end
         local outTx = (tx.type == "OUT") and tx or partner
         local inTx = (tx.type == "OUT") and partner or tx
-        local dlg = StaticPopup_Show and StaticPopup_Show("VAULTMANAGER_PAIR_TX", DescribeTxPlain(outTx), DescribeTxPlain(inTx))
-        if dlg then
-            dlg.data = { a = outTx.id, b = inTx.id }
-        end
+        if StaticPopup_Show then StaticPopup_Show("VAULTMANAGER_PAIR_TX", DescribeTxPlain(outTx), DescribeTxPlain(inTx), { a = outTx.id, b = inTx.id }) end
     end)
 
     return row
@@ -5539,8 +5528,7 @@ function UI:BuildSettingsPanel(panel)
         r.renameBtn:SetPoint("RIGHT", -10, 0)
         r.renameBtn:SetScript("OnClick", function()
             if not VM:IsOfficer() or not StaticPopup_Show then return end
-            local dlg = StaticPopup_Show("VAULTMANAGER_RENAME_TAB", tostring(r.tabIndex))
-            if dlg then dlg.data = { tab = r.tabIndex } end
+            StaticPopup_Show("VAULTMANAGER_RENAME_TAB", tostring(r.tabIndex), nil, { tab = r.tabIndex })
         end)
         r.renameBtn:HookScript("OnEnter", function(selfBtn)
             if not selfBtn.tooltipText then return end
@@ -6095,8 +6083,7 @@ end
 function UI:ShowResetApproval(request)
     if not request or not VM:IsGuildMaster() then return end
     if StaticPopup_Show then
-        local dlg = StaticPopup_Show("VAULTMANAGER_RESET_APPROVE", request.by or "An officer")
-        if dlg then dlg.data = { id = request.id } end
+        StaticPopup_Show("VAULTMANAGER_RESET_APPROVE", request.by or "An officer", nil, { id = request.id })
     end
 end
 

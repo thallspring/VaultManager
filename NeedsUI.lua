@@ -348,8 +348,8 @@ function UI:RefreshNeeds()
         if isOfficer then
             table.insert(defs, { label = "Delete", width = 56, color = THEME.red, tip = "Remove this need for everyone.",
                 action = function()
-                    local dlg = StaticPopup_Show and StaticPopup_Show("VAULTMANAGER_NEED_DELETE", need.itemName or "this item")
-                    if dlg then dlg.data = { needId = need.id } else Needs:DeleteNeed(need.id) end
+                    local dlg = StaticPopup_Show and StaticPopup_Show("VAULTMANAGER_NEED_DELETE", need.itemName or "this item", nil, { needId = need.id })
+                    if not dlg then Needs:DeleteNeed(need.id) end
                 end })
             table.insert(defs, { label = "Edit", width = 44, color = THEME.accent, tip = "Change the amount, payment, priority, expiry or note.",
                 action = function() UI:ShowNewNeed(need) end })
@@ -369,8 +369,7 @@ function UI:RefreshNeeds()
                     local maxGive = (have > 0) and math.min(have, remaining) or remaining
                     local line = (have > 0) and string.format("You have %d, the guild needs %d. (%s)", have, remaining, pay)
                         or string.format("You carry none right now; the guild needs %d. (%s)", remaining, pay)
-                    local dlg = StaticPopup_Show and StaticPopup_Show("VAULTMANAGER_NEED_OFFER", need.itemName or "items", line)
-                    if dlg then dlg.data = { needId = need.id, default = maxGive } end
+                    if StaticPopup_Show then StaticPopup_Show("VAULTMANAGER_NEED_OFFER", need.itemName or "items", line, { needId = need.id, default = maxGive }) end
                 end })
         end
         SetButtons(row, defs)

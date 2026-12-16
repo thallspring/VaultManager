@@ -6,6 +6,12 @@ All notable changes to **Vault Manager** will be documented in this file.
 
 ## [1.6.7] - Unreleased
 
+### Changed
+- An officer who withdraws their own request without enough gold in their bags is no longer asked to pay right away; the chat message says to pay later with *Paid* on the request.
+
+### Fixed
+- Vault Manager's confirmation windows could cause "blocked" errors in the game's own popups afterwards (for example after paying for your own request). They now hand their data to the game the intended way.
+
 ## [1.6.6] - 2026-12-10
 
 ### Fixed

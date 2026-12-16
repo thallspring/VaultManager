@@ -114,7 +114,7 @@ _G.MailFrame = Proxy("Frame", "MailFrame")
 _G.TradeFrame = Proxy("Frame", "TradeFrame")
 _G.UISpecialFrames = {}
 _G.StaticPopupDialogs = {}
-_G.StaticPopup_Show = function(which, a, b) local d = { which = which }; M.lastPopup = d; return d end
+_G.StaticPopup_Show = function(which, a, b, data) local d = { which = which, data = data }; M.lastPopup = d; return d end
 _G.Mixin = function(o, ...) return o end
 _G.BackdropTemplateMixin = {}
 _G.SlashCmdList = {}

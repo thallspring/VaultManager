@@ -1,0 +1,30 @@
+# Vault Manager — Status
+
+Updated 2026-12-17. Read this together with `CLAUDE.md` (how we work) and `DECISIONS.md` (standing decisions).
+
+## Versions
+* **Released:** `v1.6.6` (2026-12-10, tagged, on CurseForge). `main` = 1.6.6.
+* **`develop`:** `2.0.0-dev.3`. `.toc` stays at 1.6.6 until release. CHANGELOG section `## [2.0.0] - Unreleased` is up to date.
+* 2.0.0 contains: shared guild AH prices (dev.1), the Notices window (dev.2), popups only in rest areas plus the popups/indicator setting (dev.3), the popup taint fix and "no pay popup without gold" (from 1.6.7-dev.2).
+* **Release 2.0.0 only after the user has tested it in game and asks for it.**
+
+## Waiting for the user's in-game test (planned for Sunday)
+Everything below passes `sh tests/run_all.sh` but has not been seen in game.
+1. **Shared prices (2.0.0-dev.1):** a character with Auctionator publishes ~1 min after login (PRICE in `/vm diag`); a character without a price addon then sees AH prices in the Vault, the tooltip names the source and age; an item without any AH price shows the orange `*` and approving it asks for confirmation.
+2. **Notices (2.0.0-dev.2/3):** a notice out in the world gives no popup but a gold `!` on the minimap button and `Notices (n)` in the header; entering a city/inn opens the window; never in combat, dungeons or raids; with *Notice popups* off only the indicators appear; Shift-click on the minimap button and `/vm notices` open the list.
+3. **"Blocked by Blizzard UI" after Pay now on own request** (user on ROG Ally / Windows 11): popup taint fix. If it happens again, ask for the exact message text, the addon named in it, and what was clicked just before.
+4. **Minimap button with EllesmereUI (1.6.6):** must stay in the grouped icons and not jump back to the minimap edge.
+5. Older, still untested: 1.6.5 chat notice for an incomplete scan (now a Notice); 1.6.4 entry counts / incomplete vault copies, late-loaded log names, merge of double bookings, TRANSFER twins; 1.6.3 partial-vault protection; 1.6.2 window-only vault scans and held-deposit transfers.
+
+## Open issues
+* **Mango: 10g "held member payments"** after Mango deposited 5g (expected 5g). Possible causes: 15g received in total; the 5g booked as Mango's own donation instead of a TRANSFER; or the deposit came before the payment reached Mango's addon. **Waiting for the user:** does the 5g deposit show `[TRANSFER]` in the Ledger, and which `[PAYMENT]` entries (count, amounts) were received by Mango? Also a `/reload` + new `/vm diag` from Mango (the held-deposit check runs 20 s after login).
+* **Mixed versions:** officers on versions before 1.6 book Guild Needs payouts as a guild expense; officers should update.
+
+## Next steps
+1. Collect the Sunday test results above and fix what fails (new dev build per fix).
+2. Solve Mango's held payment once the Ledger details arrive.
+3. When the user says so: release 2.0.0 (procedure in `CLAUDE.md` §2), give the tag commands, then start `2.0.1-dev.1`.
+
+## Ideas offered, not decided
+* Pack several alt links into one MAIN message so a member catching up after a reset syncs 3-4x faster (offered, no answer yet).
+* Bag highlighting for Guild Needs (postponed by the user).

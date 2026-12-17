@@ -15,6 +15,7 @@ All notable changes to **Vault Manager** will be documented in this file.
 - The window pops up when something new arrives and once per login when tasks are open. Officers can switch off the popups for officer tasks separately in Settings, and the window itself says where to change when it opens.
 
 ### Changed
+- When an officer clicks Withdraw right after opening the Guild Bank, Vault Manager first reads the bank log. A request another officer already took out is completed from the log and is not withdrawn a second time.
 - An officer who withdraws their own request without enough gold in their bags is no longer asked to pay right away; the chat message says to pay later with *Paid* on the request.
 
 ### Fixed

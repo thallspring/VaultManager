@@ -6346,6 +6346,7 @@ function UI:UpdateRoleBadge()
 end
 
 function UI:RefreshAll()
+    if VM.Notices and VM.Notices.RequestCheck then VM.Notices:RequestCheck() end
     self:UpdateRoleBadge()
     if VM.Minimap and VM.Minimap.UpdateBadge then
         VM.Minimap:UpdateBadge()

@@ -4,14 +4,15 @@ Updated 2026-12-17. Read this together with `CLAUDE.md` (how we work) and `DECIS
 
 ## Versions
 * **Released:** `v1.6.6` (2026-12-10, tagged, on CurseForge). `main` = 1.6.6.
-* **`develop`:** `2.0.0-dev.4`. `.toc` stays at 1.6.6 until release. CHANGELOG section `## [2.0.0] - Unreleased` is up to date.
-* 2.0.0 contains: shared guild AH prices (dev.1), the Notices window (dev.2), popups only in rest areas plus the popups/indicator setting (dev.3), the window split into For you / Officer to-do / News with an officer popup setting (dev.4), the popup taint fix and "no pay popup without gold" (from 1.6.7-dev.2).
+* **`develop`:** `2.0.0-dev.5`. `.toc` stays at 1.6.6 until release. CHANGELOG section `## [2.0.0] - Unreleased` is up to date.
+* 2.0.0 contains: shared guild AH prices (dev.1), the Notices window (dev.2), popups only in rest areas plus the popups/indicator setting (dev.3), the window split into For you / Officer to-do / News with an officer popup setting (dev.4), task checks on changes instead of a short timer and withdrawals that wait for the bank log (dev.5), the popup taint fix and "no pay popup without gold" (from 1.6.7-dev.2).
 * **Release 2.0.0 only after the user has tested it in game and asks for it.**
 
 ## Waiting for the user's in-game test (planned for Sunday)
 Everything below passes `sh tests/run_all.sh` but has not been seen in game.
 1. **Shared prices (2.0.0-dev.1):** a character with Auctionator publishes ~1 min after login (PRICE in `/vm diag`); a character without a price addon then sees AH prices in the Vault, the tooltip names the source and age; an item without any AH price shows the orange `*` and approving it asks for confirmation.
 2. **Notices window parts (2.0.0-dev.4):** an own approved request shows under *For you* until delivered; an officer sees pending/approved requests and held member payments under *Officer to-do*; news pops up only once; the window pops up once after login when tasks are open; Officer Settings > *Officer to-do popups* off stops popups for officer tasks only; the hint at the bottom points to Settings; a new Guild Need and a new bank tab arrive as news.
+   Dev.5: tasks update a few seconds after a request changes (no 15s timer any more); at the bank, Withdraw right after opening prints "Reading the Guild Bank log first" and then withdraws; a request another officer already took out says "already handled" and nothing is withdrawn.
 3. **Notices (2.0.0-dev.2/3):** a notice out in the world gives no popup but a gold `!` on the minimap button and `Notices (n)` in the header; entering a city/inn opens the window; never in combat, dungeons or raids; with *Notice popups* off only the indicators appear; Shift-click on the minimap button and `/vm notices` open the list.
 4. **"Blocked by Blizzard UI" after Pay now on own request** (user on ROG Ally / Windows 11): popup taint fix. If it happens again, ask for the exact message text, the addon named in it, and what was clicked just before.
 5. **Minimap button with EllesmereUI (1.6.6):** must stay in the grouped icons and not jump back to the minimap edge.

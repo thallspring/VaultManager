@@ -23,12 +23,16 @@ Decisions made with the user that still apply. Newest context first within each 
 * Officer tasks: shared ones (approvals, withdrawals, Guild Needs offers/payouts) for all officers; personal ones (requests you withdrew, member payments you hold, reset for the GM) only for that officer.
 * **Two popup settings:** *Notice popups* (news and own tasks) and *Officer to-do popups* (officer tasks and officer news).
 * New Guild Needs and a new Guild Bank tab are news for all members.
+* Tasks are checked when data changes (synced request/offer, bank log read, own action) and otherwise at most every 60 seconds in rest areas.
 * The window shows a short note at the bottom that the settings decide when it opens.
 
 ## UI and popups
 * Never write `dlg.data =` on Blizzard StaticPopups; pass data as the 4th argument of `StaticPopup_Show` (avoids taint / "blocked" errors). A test checks this.
 * An officer withdrawing their own request without enough gold in their bags gets no "pay now" popup, only a notice to pay later with *Paid*.
 * When another addon (e.g. EllesmereUI) has taken over the minimap button, Vault Manager does not move it; drag and *Reset Position* still force it.
+
+## Withdrawals
+* An officer at the bank never withdraws before the session's bank log is read; requests already taken out are completed from the log first.
 
 ## Sync and resets
 * Guild-wide reset: admin requests, the Guild Master approves; members accept EPOCH only from admins with approval by the **current** Guild Master. If the original approver is no longer GM, re-sends name the current GM (confirmed in game).

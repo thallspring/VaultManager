@@ -16,13 +16,15 @@ local N = VM.Notices
 
 local MAX_NOTICES = 50
 local DEDUPE_SECONDS = 600     -- the same key within 10 minutes updates the notice instead of adding one
-local TASK_CHECK_SECONDS = 15
+local TASK_CHECK_SECONDS = 60   -- fallback check, only in rest areas (changes trigger RequestCheck)
+local CHECK_DEBOUNCE = 3
 local WIDTH, HEIGHT = 460, 330
 
 local frame, rows = nil, {}
 local showPending, waitingForRest, wantShow = false, false, false
 local seenTasks = {}           -- task keys seen this session: a new key pops the window up once
 local taskCache, taskCacheAt = nil, -1
+local checkPending = false
 
 local function Now() return time() end
 local function Clock() return (GetTime and GetTime()) or Now() end
@@ -279,6 +281,19 @@ function N:CheckTasks()
     end
 end
 
+-- Data changed (request or offer synced, bank log read, own action): check tasks shortly after,
+-- so several changes arriving together cost one check
+function N:RequestCheck()
+    self:InvalidateTasks()
+    if checkPending then return end
+    checkPending = true
+    local function Run()
+        checkPending = false
+        N:CheckTasks()
+    end
+    if C_Timer and C_Timer.After then C_Timer.After(CHECK_DEBOUNCE, Run) else Run() end
+end
+
 -- Main window button and minimap mark
 function N:UpdateIndicators()
     local n = self:GetAttentionCount()
@@ -513,8 +528,9 @@ pcall(ev.RegisterEvent, ev, "PLAYER_UPDATE_RESTING")
 ev:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_UPDATE_RESTING" or event == "PLAYER_ENTERING_WORLD" then
         -- Entered a rest area / left combat or an instance: show what is waiting
-        if waitingForRest and N:CanPopUpNow() then
-            N:ScheduleShow()
+        if N:CanPopUpNow() then
+            if event == "PLAYER_UPDATE_RESTING" then N:RequestCheck() end
+            if waitingForRest then N:ScheduleShow() end
         end
     elseif event == "PLAYER_LOGIN" then
         -- Once the UI and the guild roster have settled: unread news from the last session and the
@@ -527,7 +543,10 @@ ev:SetScript("OnEvent", function(_, event)
                 N:CheckTasks()
                 N:ScheduleShow()
                 if C_Timer.NewTicker then
-                    C_Timer.NewTicker(TASK_CHECK_SECONDS, function() N:CheckTasks() end)
+                    -- Fallback for changes that trigger no check; only where the window may pop up
+                    C_Timer.NewTicker(TASK_CHECK_SECONDS, function()
+                        if N:CanPopUpNow() then N:CheckTasks() end
+                    end)
                 end
             end)
         end

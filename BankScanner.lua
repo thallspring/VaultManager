@@ -409,6 +409,11 @@ heartbeatFrame:SetScript("OnUpdate", function(selfFrame, elapsed)
 end)
 
 -- Kept for compatibility: actions no longer wait for a probe, they are attempted and verified.
+-- True once the current bank session has read the Guild Bank logs
+function Scanner:HasReadLogs()
+    return self.isBankOpen == true and self.sessionId ~= nil and self.logsReadSession == self.sessionId
+end
+
 function Scanner:EnsureBankOpen(callback)
     if callback then callback(true) end
 end
@@ -837,6 +842,9 @@ function Scanner:RunFullScanPass(isFinal)
     if VM.Needs and VM.Needs.AfterScan then VM.Needs:AfterScan() end
 
     self.scanState = "COMPLETE"
+    -- Withdrawals wait for this: requests already taken out (seen in the log) are completed first
+    self.logsReadSession = self.sessionId
+    if VM.Notices and VM.Notices.RequestCheck then VM.Notices:RequestCheck() end
     isScanning = false
     ignoreSlotEventsUntil = GetTime() + 0.6
     ignoreLogEventsUntil = GetTime() + 0.9

@@ -1595,10 +1595,37 @@ end
 
 -- Prepare request: confirms the Guild Bank is reachable (works with bag addons / no open events),
 -- withdraws, and only marks PREPARED/FULFILLED after the withdrawal is verified.
-function Fulfillment:PrepareRequest(reqID)
+-- logsWaited: internal, set after waiting for the bank log
+function Fulfillment:PrepareRequest(reqID, logsWaited)
     if not VM:IsOfficer() then return end
     local req = VM.db.requests[reqID]
-    if not req or req.status ~= "APPROVED" then return end
+    if not req or req.status ~= "APPROVED" then
+        if logsWaited and req and req.status ~= "PREPARED" then
+            VM:Print("|cffffaa00The Guild Bank log shows this request was already handled. Nothing was withdrawn.|r")
+        end
+        return
+    end
+
+    -- Read the bank log first: a request someone already took out is completed from the log,
+    -- so it is never withdrawn twice
+    local S = VM.BankScanner
+    if not logsWaited and S and S.IsBankOpen and S:IsBankOpen() and S.HasReadLogs and not S:HasReadLogs() then
+        if self.waitingForLogs then return end
+        self.waitingForLogs = true
+        VM:Print("Reading the Guild Bank log first, so nothing is withdrawn twice...")
+        local tries = 0
+        local function Poll()
+            tries = tries + 1
+            if (S:HasReadLogs() or tries >= 20 or not S:IsBankOpen()) then
+                Fulfillment.waitingForLogs = false
+                if S:IsBankOpen() then Fulfillment:PrepareRequest(reqID, true) end
+                return
+            end
+            C_Timer.After(0.5, Poll)
+        end
+        if C_Timer and C_Timer.After then C_Timer.After(0.5, Poll) else self.waitingForLogs = false end
+        if C_Timer and C_Timer.After then return end
+    end
 
     if self.isWithdrawing or self.prepareBusy then
         VM:Print("|cffffaa00Already withdrawing a request from the Guild Bank. Please wait a moment.|r")

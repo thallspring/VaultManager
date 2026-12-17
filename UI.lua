@@ -405,6 +405,7 @@ local function GetUIPrefs()
         rankingSortBy = "net",
         rankingSortDir = "desc",
         enableChatNotifications = true,
+        noticePopups = true,
         notifyNewerVersion = true,
         autoOpenAtBank = true,
     }
@@ -2173,7 +2174,15 @@ function UI:CreateMainFrame()
     roleBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
     mainFrame.roleBadge = roleBtn
 
-    mainFrame.scanInfo:SetPoint("RIGHT", roleBtn, "LEFT", -10, 0)
+    -- Notices: important messages, also shown as a popup when they arrive
+    local noticeBtn = CreateModernButton(headerBar, 92, 22, "Notices")
+    noticeBtn:SetPoint("RIGHT", roleBtn, "LEFT", -8, 0)
+    noticeBtn:SetScript("OnClick", function() if VM.Notices then VM.Notices:Toggle() end end)
+    AttachHelp(noticeBtn, "Important Vault Manager messages (requests, payments, resets, updates). New ones also pop up after combat.")
+    UI.noticeBtn = noticeBtn
+    if VM.Notices then VM.Notices:UpdateIndicators() end
+
+    mainFrame.scanInfo:SetPoint("RIGHT", noticeBtn, "LEFT", -10, 0)
     mainFrame.scanInfo:SetPoint("LEFT", mainFrame.scanStatusBtn, "RIGHT", 12, 0)
     mainFrame.scanInfo:SetJustifyH("RIGHT")
     mainFrame.scanInfo:SetTextColor(0.65, 0.70, 0.78)
@@ -5431,8 +5440,14 @@ function UI:BuildSettingsPanel(panel)
     end)
     table.insert(memItems, rChat)
 
+    local rPopup = MakeSettingRow(mem, "Notice popups", "Show important messages in a popup window (after combat). They are always kept under Notices in the main window.")
+    panel.noticePopupCb = AddRowCheck(rPopup, "Pop up the Notices window for important messages.", function(cb)
+        GetUIPrefs().noticePopups = cb:GetChecked() and true or false
+    end)
+    table.insert(memItems, rPopup)
+
     local rNewer = MakeSettingRow(mem, "New version notices", "Tell me when a guild member runs a newer Vault Manager version.")
-    panel.newerVerNotifCb = AddRowCheck(rNewer, "A chat message when a newer version is seen.", function(cb)
+    panel.newerVerNotifCb = AddRowCheck(rNewer, "A notice when a newer version is seen.", function(cb)
         GetUIPrefs().notifyNewerVersion = cb:GetChecked() and true or false
     end)
     table.insert(memItems, rNewer)
@@ -5665,6 +5680,7 @@ function UI:RefreshSettings()
     if panel.minimapCb then panel.minimapCb:SetChecked(not (VM.db and VM.db.minimap and VM.db.minimap.hide == true)) end
     if panel.legacyFilterCb then panel.legacyFilterCb:SetChecked(uiPrefs.showLegacyRanking ~= false) end
     if panel.chatNotifCb then panel.chatNotifCb:SetChecked(uiPrefs.enableChatNotifications ~= false) end
+    if panel.noticePopupCb then panel.noticePopupCb:SetChecked(uiPrefs.noticePopups ~= false) end
     if panel.newerVerNotifCb then panel.newerVerNotifCb:SetChecked(uiPrefs.notifyNewerVersion ~= false) end
     if panel.needsNotifCb then panel.needsNotifCb:SetChecked(uiPrefs.notifyNeeds ~= false) end
     if panel.diagInfo then

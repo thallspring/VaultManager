@@ -820,7 +820,7 @@ function Needs:MatchDeposits()
             local payout = self:CalcPayout(need, unit, delivered)
             if payout > 0 then
                 self:SetOfferStatus(o, "DELIVERED", { delivered = delivered, depositTx = depositTx, unitPrice = unit, payout = payout })
-                VM:Print(string.format("%s delivered %dx %s for a guild need: payout %s is due (Guild Needs).",
+                VM:Notify(string.format("%s delivered %dx %s for a guild need: payout %s is due (Guild Needs).",
                     o.member, delivered, self:GetItemLabel(need), VM:FormatMoney(payout)))
             else
                 self:SetOfferStatus(o, "DONE", { delivered = delivered, depositTx = depositTx, unitPrice = unit, payout = 0 })
@@ -874,7 +874,7 @@ function Needs:AutoOfferDeposits(used)
                     used[tx.id] = true
                     covered = covered + n
                     self:BroadcastOffer(o)
-                    VM:Print(string.format("%s deposited %dx %s for a guild need without an offer: payout %s is due (Guild Needs).",
+                    VM:Notify(string.format("%s deposited %dx %s for a guild need without an offer: payout %s is due (Guild Needs).",
                         member, n, self:GetItemLabel(need), VM:FormatMoney(payout)))
                     made = made + 1
                 end
@@ -1053,18 +1053,18 @@ function Needs:OnMessage(cmd, parts, sender, fromOfficer)
         db.needOffers[o.id] = o
         local need = db.needs[o.needId]
         if not existing and o.status == "OFFERED" and VM:IsOfficer() then
-            VM:Print(string.format("%s offers %dx %s for a guild need%s.", o.member, o.count,
+            VM:Notify(string.format("%s offers %dx %s for a guild need%s.", o.member, o.count,
                 need and self:GetItemLabel(need) or "items", (need and self:IsPaid(need)) and " (approve it in Guild Needs)" or ""))
         elseif not existing and o.status == "DELIVERED" and VM:IsSameCharacter(o.member, VM:GetPlayerName()) then
-            VM:Print(string.format("Thank you! Your %dx %s for the guild is registered: an officer will pay you %s.",
+            VM:Notify(string.format("Thank you! Your %dx %s for the guild is registered: an officer will pay you %s.",
                 tonumber(o.delivered) or o.count, need and self:GetItemLabel(need) or "items", VM:FormatMoney(o.payout)))
         elseif existing and existing.status ~= o.status and VM:IsSameCharacter(o.member, VM:GetPlayerName()) then
             if o.status == "APPROVED" then
-                VM:Print(string.format("Your offer of %dx %s was approved: deposit the items in the Guild Bank.", o.count, need and self:GetItemLabel(need) or "items"))
+                VM:Notify(string.format("Your offer of %dx %s was approved: deposit the items in the Guild Bank.", o.count, need and self:GetItemLabel(need) or "items"))
             elseif o.status == "DECLINED" then
-                VM:Print(string.format("Your offer of %dx %s was declined.", o.count, need and self:GetItemLabel(need) or "items"))
+                VM:Notify(string.format("Your offer of %dx %s was declined.", o.count, need and self:GetItemLabel(need) or "items"))
             elseif o.status == "DONE" then
-                VM:Print(string.format("Thank you! Your %dx %s for the guild is booked%s.", tonumber(o.delivered) or o.count,
+                VM:Notify(string.format("Thank you! Your %dx %s for the guild is booked%s.", tonumber(o.delivered) or o.count,
                     need and self:GetItemLabel(need) or "items", (tonumber(o.payout) or 0) > 0 and (" (payout " .. VM:FormatMoney(o.payout) .. ")") or ""))
             end
         end

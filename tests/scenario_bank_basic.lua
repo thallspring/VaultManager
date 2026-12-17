@@ -1,7 +1,7 @@
 local root = arg[1]
 local M = dofile((arg[0]:match("^(.*[/\\])") or "") .. "wowmock.lua")
 local function say(...) io.write(table.concat({...}, " "), "\n") end
-local files = { "Core.lua", "Prices.lua", "BankScanner.lua", "Comms.lua", "Ledger.lua", "Fulfillment.lua", "Ranking.lua", "Minimap.lua", "UI.lua" }
+local files = { "Core.lua", "Prices.lua", "Notify.lua", "BankScanner.lua", "Comms.lua", "Ledger.lua", "Fulfillment.lua", "Ranking.lua", "Minimap.lua", "UI.lua" }
 local VM = M.load(root, files)
 M.dumpErrors("load")
 M.fire("ADDON_LOADED", "VaultManager")

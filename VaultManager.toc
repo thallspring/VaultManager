@@ -9,6 +9,7 @@
 
 Core.lua
 Prices.lua
+Notify.lua
 BankScanner.lua
 Comms.lua
 Ledger.lua

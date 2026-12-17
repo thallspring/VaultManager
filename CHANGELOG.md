@@ -10,6 +10,7 @@ All notable changes to **Vault Manager** will be documented in this file.
 - **Shared guild prices.** Members with an auction addon (Auctionator, TSM and others) now share their auction house prices for the items the guild deals in. Everyone uses the newest AH price known in the guild, so members and officers without an auction addon no longer price items at the vendor price (which often meant paying the 1g minimum).
 - When nobody in the guild has an AH price for an item, the vendor price is still used, but it is marked with an orange * in the Vault, the item tooltip says so, and an officer approving such a request is asked to confirm the price first.
 - Item tooltips in the Vault show where the price comes from (your auction addon, or which member shared it) and how old it is.
+- **Notices.** Important messages (new requests, your request approved or delivered, payments and debt, Guild Needs offers and payouts, guild-wide resets, new versions, a bank scan that was not saved) now open a small Notices window instead of only a chat line. It waits until you leave combat, keeps your last 50 notices per character, and can be opened again with the *Notices* button in the main window or `/vm notices`. A short line still appears in chat. Popups can be switched off in Settings.
 
 ### Changed
 - An officer who withdraws their own request without enough gold in their bags is no longer asked to pay right away; the chat message says to pay later with *Paid* on the request.

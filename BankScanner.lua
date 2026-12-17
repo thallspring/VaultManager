@@ -1045,7 +1045,7 @@ function Scanner:ScanBank()
         -- Tell the player at the bank once per visit (a remote session never gets here)
         if hasPendingItems and Scanner.incompleteNoticeSession ~= Scanner.sessionId then
             Scanner.incompleteNoticeSession = Scanner.sessionId
-            VM:Print("|cffffaa00Vault contents not updated: some Guild Bank items had not loaded yet. Click Scan Now to try again.|r")
+            VM:Notify("|cffffaa00Vault contents not updated: some Guild Bank items had not loaded yet. Click Scan Now to try again.|r", { key = "incompletescan" })
         end
         self.scanState = "STALE"
         if bankMoney > 0 and VM.db.inventory then

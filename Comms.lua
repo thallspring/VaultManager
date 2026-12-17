@@ -592,7 +592,7 @@ local function CheckAndAdoptEpoch(peerEpoch, approvedBy, approvedAt)
         VM:WipeGuildData()
         VM.db.epochApprovedBy = approvedBy
         VM.db.epochAt = approvedAt
-        VM:Print(string.format("|cffffaa00Guild-wide reset by %s (epoch %d). Local data cleared; it is rebuilt from the Guild Bank logs.|r",
+        VM:Notify(string.format("|cffffaa00Guild-wide reset by %s (epoch %d). Local data cleared; it is rebuilt from the Guild Bank logs.|r",
             approvedBy or "the Guild Master", peerEpoch))
         if VM.Minimap and VM.Minimap.UpdateBadge then VM.Minimap:UpdateBadge() end
         ScheduleUIRefresh()
@@ -763,7 +763,7 @@ function Comms:OnMessageReceived(msg, sender)
             if VM:IsGuildMaster() then
                 if VM.UI and VM.UI.ShowResetApproval then VM.UI:ShowResetApproval(VM.db.pendingReset) end
             elseif VM:IsAdmin() then
-                VM:Print(string.format("|cffffaa00%s requested a guild-wide Vault Manager reset. Waiting for the Guild Master.|r", by))
+                VM:Notify(string.format("|cffffaa00%s requested a guild-wide Vault Manager reset. Waiting for the Guild Master.|r", by), { key = "resetreq" })
             end
             ScheduleUIRefresh()
         end
@@ -776,7 +776,7 @@ function Comms:OnMessageReceived(msg, sender)
         local cur = VM:GetPendingReset()
         if cur and cur.id == id then
             VM.db.pendingReset = nil
-            if VM:IsAdmin() then VM:Print("The Guild Master declined the guild-wide reset request.") end
+            if VM:IsAdmin() then VM:Notify("The Guild Master declined the guild-wide reset request.", { key = "resetreq" }) end
             ScheduleUIRefresh()
         end
         return
@@ -884,7 +884,7 @@ function Comms:OnMessageReceived(msg, sender)
             if notifyEnabled and not Comms.notifiedNewVersion then
                 Comms.notifiedNewVersion = true
                 local displayVer = (peerAddonVer and peerAddonVer ~= "") and ("v" .. peerAddonVer) or ("protocol v" .. peerVersion)
-                print(string.format("|cff00ccff[Vault Manager]|r A newer version of Vault Manager (%s) is available on CurseForge. Please update your addon!", displayVer))
+                VM:Notify(string.format("A newer version of Vault Manager (%s) is available on CurseForge. Please update your addon!", displayVer), { key = "version" })
             end
             ScheduleUIRefresh()
         end
@@ -1265,11 +1265,11 @@ function Comms:OnMessageReceived(msg, sender)
             end
             if VM:IsOfficer() and req.status == "PENDING" and not existing then
                 if req.isGoldRequest then
-                    VM:Print(string.format("New gold request from |cffffff00%s|r: %s (%s)",
-                        req.requester, VM:FormatMoney(req.goldAmount or 0), req.reason or "Guild expense"))
+                    VM:Notify(string.format("New gold request from |cffffff00%s|r: %s (%s)",
+                        req.requester, VM:FormatMoney(req.goldAmount or 0), req.reason or "Guild expense"), { key = "req:" .. tostring(req.id) })
                 else
-                    VM:Print(string.format("New request from |cffffff00%s|r: %dx %s",
-                        req.requester, req.count, req.itemLink or req.itemName))
+                    VM:Notify(string.format("New request from |cffffff00%s|r: %dx %s",
+                        req.requester, req.count, req.itemLink or req.itemName), { key = "req:" .. tostring(req.id) })
                 end
             end
             if VM.Minimap and VM.Minimap.UpdateBadge then VM.Minimap:UpdateBadge() end

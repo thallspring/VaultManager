@@ -9,7 +9,7 @@ _G.VaultManager = VM
 VM.PREFIX = "VMGR_V1"
 VM.VERSION = 9
 -- Development build marker: set to e.g. "1.6.0-dev.1 (date)" while testing, nil for releases
-VM.BUILD = "2.0.0-dev.1 (2026-12-17)"
+VM.BUILD = "2.0.0-dev.2 (2026-12-17)"
 VM.OFFICER_MAX_RANK_INDEX = 1
 -- Admin ranks (by index, never by name): 0 = Guild Master, 1 = the guild's built-in officer rank.
 -- Only admin ranks may change Vault Manager configuration (officer ranks, tab rules, guild reset).
@@ -50,6 +50,11 @@ function VM:Print(msg)
         return
     end
     print(string.format("|cff00ccff[Vault Manager]|r %s", tostring(msg)))
+end
+
+-- Important message: replaced by the Notices window (Notify.lua); plain chat until it is loaded
+function VM:Notify(text, opts)
+    self:Print((opts and opts.chat) or text)
 end
 
 function VM:GetAddonVersion()
@@ -801,7 +806,7 @@ function VM:ResetGuildData(requestedBy)
         end
         if C_Timer and C_Timer.After then C_Timer.After(3, ResendConfig) else ResendConfig() end
     end
-    self:Print(string.format("|cffffaa00Guild-wide reset done (epoch %d%s). All members' data is cleared; it is rebuilt from the Guild Bank logs on the next scan.|r",
+    self:Notify(string.format("|cffffaa00Guild-wide reset done (epoch %d%s). All members' data is cleared; it is rebuilt from the Guild Bank logs on the next scan.|r",
         self.db.dbEpoch, (requestedBy and requestedBy ~= "") and (", requested by " .. requestedBy) or ""))
     if self.BankScanner and self.BankScanner:IsBankOpen() then
         self.BankScanner:SchedulePostWithdrawScan()
@@ -827,7 +832,7 @@ function VM:RequestGuildReset()
         at = time(),
     }
     if self.Comms then self.Comms:BroadcastResetRequest() end
-    self:Print("|cffffaa00Guild-wide reset requested. The Guild Master must approve it (valid for 24 hours).|r")
+    self:Notify("|cffffaa00Guild-wide reset requested. The Guild Master must approve it (valid for 24 hours).|r", { key = "resetreq" })
     if self.UI then self.UI:RefreshAll() end
 end
 
@@ -2210,6 +2215,8 @@ SlashCmdList["VAULTMANAGER"] = function(msg)
         if VM.Ledger and VM.Ledger.GetHeldCash then
             p("Held member payments", VM:FormatMoneyPlain(VM.Ledger:GetHeldCash(VM:GetPlayerName())))
         end
+    elseif cmd == "notices" then
+        if VM.Notices and VM.Notices.Toggle then VM.Notices:Toggle() end
     elseif cmd == "perf" then
         if (args[2] or ""):lower() == "reset" then
             VM:ResetPerf()

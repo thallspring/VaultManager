@@ -2,7 +2,7 @@
 local M = dofile((arg[0]:match("^(.*[/\\])") or "") .. "wowmock.lua")
 local function say(...) io.write(table.concat({...}, " "), "\n") end
 local function check(label, cond) say(cond and "  OK  " or "  FAIL", label) end
-local VM = M.load(arg[1], { "Core.lua", "Prices.lua", "BankScanner.lua", "Comms.lua", "Ledger.lua", "Fulfillment.lua", "Delivery.lua", "Ranking.lua", "Minimap.lua", "UI.lua" })
+local VM = M.load(arg[1], { "Core.lua", "Prices.lua", "Notify.lua", "BankScanner.lua", "Comms.lua", "Ledger.lua", "Fulfillment.lua", "Delivery.lua", "Ranking.lua", "Minimap.lua", "UI.lua" })
 M.fire("ADDON_LOADED", "VaultManager"); M.fire("PLAYER_LOGIN"); M.fire("PLAYER_ENTERING_WORLD", true, false); M.advance(6)
 local function recv(msg, sender) M.fire("CHAT_MSG_ADDON", "VMGR_V1", msg .. "|Test Guild", "GUILD", sender) end
 VM.db.inventory.lastScan = 1

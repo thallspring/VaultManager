@@ -1,5 +1,5 @@
 local M = dofile((arg[0]:match("^(.*[/\\])") or "") .. "wowmock.lua")
-local VM = M.load(arg[1], { "Core.lua", "Prices.lua", "BankScanner.lua", "Comms.lua", "Ledger.lua", "Fulfillment.lua", "Ranking.lua", "Minimap.lua", "UI.lua" })
+local VM = M.load(arg[1], { "Core.lua", "Prices.lua", "Notify.lua", "BankScanner.lua", "Comms.lua", "Ledger.lua", "Fulfillment.lua", "Ranking.lua", "Minimap.lua", "UI.lua" })
 M.fire("ADDON_LOADED", "VaultManager"); M.fire("PLAYER_LOGIN"); M.fire("PLAYER_ENTERING_WORLD", true, false); M.advance(6)
 M.bank.open = true
 -- Slot updates alone (e.g. another member using the bank) never pop the window up

@@ -366,10 +366,7 @@ function D:OnRequestUpdated(old, new)
         msg = string.format("Your request for %s was declined.", label)
     end
     if msg then
-        VM:Print("|cff44dd77" .. msg .. "|r")
-        if UIErrorsFrame and UIErrorsFrame.AddMessage then
-            UIErrorsFrame:AddMessage("Vault Manager: " .. msg, 0.3, 0.9, 0.5)
-        end
+        VM:Notify("|cff44dd77" .. msg .. "|r", { key = "myreq:" .. tostring(new.id) })
     end
 end
 
@@ -431,7 +428,7 @@ function D:SettleCod(key, entry, money)
         VM.Ledger:RecordPayment(payer, remaining, me, "MAIL")
     end
     VM.db.pendingCod[key] = nil
-    VM:Print(string.format("CoD payment of %s from |cffffff00%s|r received. Deposit it in the Guild Bank as a transfer.",
+    VM:Notify(string.format("CoD payment of %s from |cffffff00%s|r received. Deposit it in the Guild Bank as a transfer.",
         VM:FormatMoney(money), entry.recipient or payer or "?"))
     if VM.UI then VM.UI:RefreshAll() end
 end

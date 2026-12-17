@@ -763,7 +763,7 @@ function Comms:OnMessageReceived(msg, sender)
             if VM:IsGuildMaster() then
                 if VM.UI and VM.UI.ShowResetApproval then VM.UI:ShowResetApproval(VM.db.pendingReset) end
             elseif VM:IsAdmin() then
-                VM:Notify(string.format("|cffffaa00%s requested a guild-wide Vault Manager reset. Waiting for the Guild Master.|r", by), { key = "resetreq" })
+                VM:Notify(string.format("|cffffaa00%s requested a guild-wide Vault Manager reset. Waiting for the Guild Master.|r", by), { key = "resetreq", officer = true })
             end
             ScheduleUIRefresh()
         end
@@ -776,7 +776,7 @@ function Comms:OnMessageReceived(msg, sender)
         local cur = VM:GetPendingReset()
         if cur and cur.id == id then
             VM.db.pendingReset = nil
-            if VM:IsAdmin() then VM:Notify("The Guild Master declined the guild-wide reset request.", { key = "resetreq" }) end
+            if VM:IsAdmin() then VM:Notify("The Guild Master declined the guild-wide reset request.", { key = "resetreq", officer = true }) end
             ScheduleUIRefresh()
         end
         return
@@ -1266,10 +1266,10 @@ function Comms:OnMessageReceived(msg, sender)
             if VM:IsOfficer() and req.status == "PENDING" and not existing then
                 if req.isGoldRequest then
                     VM:Notify(string.format("New gold request from |cffffff00%s|r: %s (%s)",
-                        req.requester, VM:FormatMoney(req.goldAmount or 0), req.reason or "Guild expense"), { key = "req:" .. tostring(req.id) })
+                        req.requester, VM:FormatMoney(req.goldAmount or 0), req.reason or "Guild expense"), { key = "req:" .. tostring(req.id), officer = true })
                 else
                     VM:Notify(string.format("New request from |cffffff00%s|r: %dx %s",
-                        req.requester, req.count, req.itemLink or req.itemName), { key = "req:" .. tostring(req.id) })
+                        req.requester, req.count, req.itemLink or req.itemName), { key = "req:" .. tostring(req.id), officer = true })
                 end
             end
             if VM.Minimap and VM.Minimap.UpdateBadge then VM.Minimap:UpdateBadge() end

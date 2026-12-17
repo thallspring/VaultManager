@@ -429,7 +429,7 @@ function D:SettleCod(key, entry, money)
     end
     VM.db.pendingCod[key] = nil
     VM:Notify(string.format("CoD payment of %s from |cffffff00%s|r received. Deposit it in the Guild Bank as a transfer.",
-        VM:FormatMoney(money), entry.recipient or payer or "?"))
+        VM:FormatMoney(money), entry.recipient or payer or "?"), { officer = true })
     if VM.UI then VM.UI:RefreshAll() end
 end
 

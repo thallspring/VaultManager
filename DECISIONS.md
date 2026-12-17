@@ -17,6 +17,13 @@ Decisions made with the user that still apply. Newest context first within each 
 * Each user chooses in Settings: **popups** (default) **or indicator only** (header `Notices (n)` button and gold `!` on the minimap button).
 * Direct feedback on a click and error messages stay plain chat lines.
 * The window is our own frame, not a Blizzard StaticPopup.
+* The window has three parts: **For you** (own tasks: debt, approved requests, approved Guild Needs offers), **Officer to-do** (officers only, its own part) and **News**.
+* **News is shown once** (then history); **tasks stay until they are done** (worked out from the data, no clicking away).
+* The window pops up for new news, for a new task, and **once per login** when tasks are open.
+* Officer tasks: shared ones (approvals, withdrawals, Guild Needs offers/payouts) for all officers; personal ones (requests you withdrew, member payments you hold, reset for the GM) only for that officer.
+* **Two popup settings:** *Notice popups* (news and own tasks) and *Officer to-do popups* (officer tasks and officer news).
+* New Guild Needs and a new Guild Bank tab are news for all members.
+* The window shows a short note at the bottom that the settings decide when it opens.
 
 ## UI and popups
 * Never write `dlg.data =` on Blizzard StaticPopups; pass data as the 4th argument of `StaticPopup_Show` (avoids taint / "blocked" errors). A test checks this.

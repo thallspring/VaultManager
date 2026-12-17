@@ -827,7 +827,8 @@ function Fulfillment:OfferOwnPayment(reqID)
     if owed <= 0 then return end
     if ((GetMoney and GetMoney()) or 0) < owed then
         -- Not enough gold in the bags: no popup, it stays as debt on the request
-        VM:Notify(string.format("|cffffaa00You owe %s for your own request. You do not have that much gold with you; pay it later with Paid on the request.|r", VM:FormatMoney(owed)), { key = "ownpay:" .. tostring(reqID) })
+        -- Shown under For you in the Notices window until it is paid
+        VM:Print(string.format("|cffffaa00You owe %s for your own request. You do not have that much gold with you; pay it later with Paid on the request.|r", VM:FormatMoney(owed)))
         return
     end
     VM:Print(string.format("|cffffaa00You owe %s for your own request. Pay it now, or later with Paid on the request.|r", VM:FormatMoney(owed)))
@@ -900,7 +901,7 @@ function Fulfillment:RefundRequest(reqID)
     if info.paid > 0 then
         VM.Ledger:RecordRefund(req, info.paid, VM:GetPlayerName())
         VM:Notify(string.format("Refund recorded: give |cffffff00%s|r back to |cffffff00%s|r in a trade or by mail. The returned item and the sale now net to 0g.",
-            VM:FormatMoney(info.paid), VM:NormalizeName(req.requester)))
+            VM:FormatMoney(info.paid), VM:NormalizeName(req.requester)), { officer = true })
     else
         VM:Print(string.format("Return recorded for |cffffff00%s|r: the sale is cancelled and nothing is owed.", VM:NormalizeName(req.requester)))
     end

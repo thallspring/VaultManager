@@ -406,6 +406,7 @@ local function GetUIPrefs()
         rankingSortDir = "desc",
         enableChatNotifications = true,
         noticePopups = true,
+        officerPopups = true,
         notifyNewerVersion = true,
         autoOpenAtBank = true,
     }
@@ -5440,8 +5441,8 @@ function UI:BuildSettingsPanel(panel)
     end)
     table.insert(memItems, rChat)
 
-    local rPopup = MakeSettingRow(mem, "Notice popups", "Open the Notices window by itself in cities and inns (never in combat or instances). Off: only the Notices button and a ! on the minimap button.")
-    panel.noticePopupCb = AddRowCheck(rPopup, "Pop up the Notices window in rest areas; otherwise only show that there are new notices.", function(cb)
+    local rPopup = MakeSettingRow(mem, "Notice popups", "Open the Notices window by itself in cities and inns (never in combat or instances) for news and your own tasks. Off: only the Notices button and a ! on the minimap button.")
+    panel.noticePopupCb = AddRowCheck(rPopup, "Pop up the Notices window in rest areas for news and your own tasks; otherwise only show that there is something new.", function(cb)
         GetUIPrefs().noticePopups = cb:GetChecked() and true or false
     end)
     table.insert(memItems, rPopup)
@@ -5453,7 +5454,7 @@ function UI:BuildSettingsPanel(panel)
     table.insert(memItems, rNewer)
 
     local rNeeds = MakeSettingRow(mem, "Guild needs notices", "Tell me when officers add an item the guild needs, and at login when I carry something the guild needs.")
-    panel.needsNotifCb = AddRowCheck(rNeeds, "Chat messages about guild needs.", function(cb)
+    panel.needsNotifCb = AddRowCheck(rNeeds, "Notices about guild needs.", function(cb)
         GetUIPrefs().notifyNeeds = cb:GetChecked() and true or false
     end)
     table.insert(memItems, rNeeds)
@@ -5559,8 +5560,14 @@ function UI:BuildSettingsPanel(panel)
         GetUIPrefs().autoFillNextMail = cb:GetChecked() and true or false
     end)
     table.insert(offItems, rMail)
+
+    local rOffPopup = MakeSettingRow(off, "Officer to-do popups", "Open the Notices window by itself in cities and inns for officer tasks and officer news (new requests, offers, payouts, member payments you hold). Off: they are only counted on the Notices button.")
+    panel.officerPopupCb = AddRowCheck(rOffPopup, "Pop up the Notices window for officer tasks.", function(cb)
+        GetUIPrefs().officerPopups = cb:GetChecked() and true or false
+    end)
+    table.insert(offItems, rOffPopup)
     panel.officerItems = offItems
-    panel.officerControls = { panel.autoOpenBankCb, panel.whisperCb, panel.autoMailCb }
+    panel.officerControls = { panel.autoOpenBankCb, panel.whisperCb, panel.autoMailCb, panel.officerPopupCb }
 
     ----------------------------------------------------------------------------
     -- GUILD CONFIGURATION (Guild Master / officer rank only)
@@ -5681,6 +5688,7 @@ function UI:RefreshSettings()
     if panel.legacyFilterCb then panel.legacyFilterCb:SetChecked(uiPrefs.showLegacyRanking ~= false) end
     if panel.chatNotifCb then panel.chatNotifCb:SetChecked(uiPrefs.enableChatNotifications ~= false) end
     if panel.noticePopupCb then panel.noticePopupCb:SetChecked(uiPrefs.noticePopups ~= false) end
+    if panel.officerPopupCb then panel.officerPopupCb:SetChecked(uiPrefs.officerPopups ~= false) end
     if panel.newerVerNotifCb then panel.newerVerNotifCb:SetChecked(uiPrefs.notifyNewerVersion ~= false) end
     if panel.needsNotifCb then panel.needsNotifCb:SetChecked(uiPrefs.notifyNeeds ~= false) end
     if panel.diagInfo then

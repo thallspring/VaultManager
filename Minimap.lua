@@ -384,9 +384,9 @@ function MM:Create()
             if VM.newerVersionAvailable then
                 GameTooltip:AddLine("A newer version is available on CurseForge!", 1, 0.8, 0.2)
             end
-            local unread = VM.Notices and VM.Notices:GetUnreadCount() or 0
+            local unread = VM.Notices and VM.Notices:GetAttentionCount() or 0
             if unread > 0 then
-                GameTooltip:AddLine(string.format("%d unread notice%s (Shift-click or /vm notices)", unread, unread == 1 and "" or "s"), 0.90, 0.72, 0.20)
+                GameTooltip:AddLine(string.format("%d notice%s or task%s (Shift-click or /vm notices)", unread, unread == 1 and "" or "s", unread == 1 and "" or "s"), 0.90, 0.72, 0.20)
             end
 
             local pendingCount, approvedCount, preparedCount = CountOpenRequests()

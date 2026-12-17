@@ -9,7 +9,7 @@ _G.VaultManager = VM
 VM.PREFIX = "VMGR_V1"
 VM.VERSION = 9
 -- Development build marker: set to e.g. "1.6.0-dev.1 (date)" while testing, nil for releases
-VM.BUILD = "2.0.0-dev.3 (2026-12-17)"
+VM.BUILD = "2.0.0-dev.4 (2026-12-17)"
 VM.OFFICER_MAX_RANK_INDEX = 1
 -- Admin ranks (by index, never by name): 0 = Guild Master, 1 = the guild's built-in officer rank.
 -- Only admin ranks may change Vault Manager configuration (officer ranks, tab rules, guild reset).
@@ -832,7 +832,7 @@ function VM:RequestGuildReset()
         at = time(),
     }
     if self.Comms then self.Comms:BroadcastResetRequest() end
-    self:Notify("|cffffaa00Guild-wide reset requested. The Guild Master must approve it (valid for 24 hours).|r", { key = "resetreq" })
+    self:Notify("|cffffaa00Guild-wide reset requested. The Guild Master must approve it (valid for 24 hours).|r", { key = "resetreq", officer = true })
     if self.UI then self.UI:RefreshAll() end
 end
 

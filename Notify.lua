@@ -2,20 +2,30 @@ local _, VM = ...
 VM.Notices = {}
 local N = VM.Notices
 
--- Important messages: a short line in chat plus a notice in the Notices window. The window only pops
--- up by itself in a rest area (city, inn: IsResting, also at max level), out of combat and outside
--- instances, and only when the player chose popups; otherwise the Notices button and a mark on the
--- minimap button show that there are unread notices. Open it any time with /vm notices.
--- Kept per character (newest 50) in db.notices[character] = { list = { {text, at, key, read} } }
+-- Important messages in one window with three parts:
+--   For you        : what this player still has to do (debt, approved requests, approved Guild Needs
+--                    offers). Worked out from the data, so a task disappears by itself once it is done.
+--   Officer to-do  : officers only. Shared tasks (approvals, withdrawals, Guild Needs payouts) and
+--                    personal ones (requests you withdrew, member payments you hold, reset approval).
+--   News           : notices shown once (VM:Notify); kept per character (newest 50) as history.
+-- The window only pops up by itself in a rest area (city, inn: IsResting, also at max level), out of
+-- combat and outside instances: for unread news, for a task that appeared, and once per login when
+-- tasks are open. Members and officer parts have their own popup setting; with popups off only the
+-- Notices button count and the ! on the minimap button show it. Open it any time with /vm notices.
+-- db.notices[character] = { list = { {text, at, key, read, officer} }, tabs = n }
 
 local MAX_NOTICES = 50
 local DEDUPE_SECONDS = 600     -- the same key within 10 minutes updates the notice instead of adding one
-local WIDTH, HEIGHT = 440, 280
+local TASK_CHECK_SECONDS = 15
+local WIDTH, HEIGHT = 460, 330
 
 local frame, rows = nil, {}
-local showPending, waitingForRest = false, false
+local showPending, waitingForRest, wantShow = false, false, false
+local seenTasks = {}           -- task keys seen this session: a new key pops the window up once
+local taskCache, taskCacheAt = nil, -1
 
 local function Now() return time() end
+local function Clock() return (GetTime and GetTime()) or Now() end
 
 local function Store()
     if not VM.db or not VM.GetPlayerName then return nil end
@@ -30,8 +40,14 @@ local function Store()
     return s
 end
 
-local function PopupsEnabled()
+local function IsOfficer() return VM.IsOfficer and VM:IsOfficer() and true or false end
+
+-- group "member": news and own tasks; "officer": officer news and officer to-do
+local function PopupsEnabled(group)
     local prefs = VM.db and VM.db.uiPrefs
+    if group == "officer" then
+        return IsOfficer() and not (prefs and prefs.officerPopups == false)
+    end
     return not (prefs and prefs.noticePopups == false)
 end
 
@@ -40,12 +56,27 @@ function N:GetList()
     return s and s.list or {}
 end
 
+-- News for this character (officer news is left out when the character is no longer an officer)
+function N:GetNews()
+    local out, off = {}, IsOfficer()
+    for _, e in ipairs(self:GetList()) do
+        if off or not e.officer then table.insert(out, e) end
+    end
+    return out
+end
+
 function N:GetUnreadCount()
     local n = 0
-    for _, e in ipairs(self:GetList()) do
+    for _, e in ipairs(self:GetNews()) do
         if not e.read then n = n + 1 end
     end
     return n
+end
+
+-- Unread news plus open tasks (button and minimap mark)
+function N:GetAttentionCount()
+    local t = self:GetTasks()
+    return self:GetUnreadCount() + #t.mine + #t.officer
 end
 
 function N:MarkAllRead()
@@ -60,8 +91,9 @@ function N:Clear()
     if frame and frame:IsShown() then self:Render() end
 end
 
--- Add a notice. opts.key: same key within 10 minutes replaces the earlier notice;
--- opts.chat: other chat text (default: the notice text); opts.noPopup: list only
+-- Add a news notice. opts.key: same key within 10 minutes replaces the earlier notice;
+-- opts.chat: other chat text (default: the notice text); opts.noPopup: list only;
+-- opts.officer: officer news (follows the officer popup setting)
 function VM:Notify(text, opts)
     opts = opts or {}
     text = tostring(text or "")
@@ -78,15 +110,178 @@ function VM:Notify(text, opts)
             end
         end
     end
-    table.insert(s.list, 1, { text = text, at = now, key = opts.key })
+    table.insert(s.list, 1, { text = text, at = now, key = opts.key, officer = opts.officer and true or nil })
     while #s.list > MAX_NOTICES do table.remove(s.list) end
+    N:InvalidateTasks()
     N:UpdateIndicators()
-    if not opts.noPopup then N:ScheduleShow() end
+    if not opts.noPopup and PopupsEnabled(opts.officer and "officer" or "member") then
+        wantShow = true
+        N:ScheduleShow()
+    end
 end
 
--- Main window button and minimap tooltip
+--------------------------------------------------------------------------------
+-- Tasks (worked out from the data)
+--------------------------------------------------------------------------------
+local function ItemText(req)
+    if req.isGoldRequest then
+        return "gold " .. VM:FormatMoney(tonumber(req.goldAmount or req.quotedTotalPrice) or 0)
+    end
+    return string.format("%dx %s", tonumber(req.count) or 1, req.itemLink or req.itemName or "item")
+end
+
+local function Plural(n, one, many) return n == 1 and one or many end
+
+local function BuildTasks()
+    local t = { mine = {}, officer = {} }
+    local db = VM.db
+    if not db or VM.isUnguilded or not VM.GetPlayerName then return t end
+    local me = VM:GetPlayerName()
+    local myMain = (VM.GetMainFor and VM:GetMainFor(me)) or me
+    myMain = (myMain or ""):lower()
+    local function IsMine(name)
+        if not name or name == "" then return false end
+        local m = (VM.GetMainFor and VM:GetMainFor(name)) or name
+        return m ~= "" and myMain ~= "" and m:lower() == myMain
+    end
+    local function Add(list, key, text) table.insert(list, { key = key, text = text }) end
+
+    local F = VM.Fulfillment
+    local off = IsOfficer()
+    local owed, owedCount, owedReq = 0, 0, nil
+    local pending, approved, preparedMine = 0, 0, 0
+    local mineReq = {}
+    for id, req in pairs(db.requests or {}) do
+        if type(req) == "table" then
+            local st = req.status
+            if IsMine(req.requester) then
+                if st == "APPROVED" or st == "PREPARED" then
+                    table.insert(mineReq, req)
+                elseif st == "FULFILLED" and F and F.GetOwedAmount then
+                    local o = F:GetOwedAmount(req) or 0
+                    if o > 0 then
+                        owed = owed + o
+                        owedCount = owedCount + 1
+                        owedReq = req
+                    end
+                end
+            end
+            if off then
+                if st == "PENDING" then
+                    pending = pending + 1
+                elseif st == "APPROVED" then
+                    approved = approved + 1
+                elseif st == "PREPARED" and req.preparedBy and VM.IsSameCharacter and VM:IsSameCharacter(req.preparedBy, me) then
+                    preparedMine = preparedMine + 1
+                end
+            end
+        end
+    end
+
+    -- For you
+    if owed > 0 then
+        local what = owedCount == 1 and ItemText(owedReq) or string.format("%d requests", owedCount)
+        Add(t.mine, "debt", string.format("You owe |cffffd700%s|r for %s. Pay it to an officer in a trade.", VM:FormatMoney(owed), what))
+    end
+    table.sort(mineReq, function(a, b) return (a.createdAt or 0) < (b.createdAt or 0) end)
+    for _, req in ipairs(mineReq) do
+        if req.status == "PREPARED" then
+            local by = (req.preparedBy and req.preparedBy ~= "") and VM:NormalizeName(req.preparedBy) or "an officer"
+            Add(t.mine, "req:" .. tostring(req.id) .. ":P", string.format("Your request %s is ready: %s has it for you. Meet them for a trade.", ItemText(req), by))
+        else
+            Add(t.mine, "req:" .. tostring(req.id) .. ":A", string.format("Your request %s is approved: an officer will hand it over in a trade.", ItemText(req)))
+        end
+    end
+    local Needs = VM.Needs
+    for id, o in pairs(db.needOffers or {}) do
+        if type(o) == "table" and o.status == "APPROVED" and VM.IsSameCharacter and VM:IsSameCharacter(o.member, me) then
+            local need = db.needs and db.needs[o.needId]
+            local left = (tonumber(o.count) or 0) - (tonumber(o.delivered) or 0)
+            if left > 0 then
+                Add(t.mine, "offer:" .. tostring(id), string.format("Deposit %dx %s in the Guild Bank: your Guild Needs offer was approved.",
+                    left, (need and Needs and Needs.GetItemLabel) and Needs:GetItemLabel(need) or "items"))
+            end
+        end
+    end
+
+    -- Officer to-do
+    if off then
+        if pending > 0 then
+            Add(t.officer, "o:pending", string.format("%d %s waiting for approval (Requests tab).", pending, Plural(pending, "request is", "requests are")))
+        end
+        if approved > 0 then
+            Add(t.officer, "o:approved", string.format("%d approved %s to withdraw from the Guild Bank.", approved, Plural(approved, "request", "requests")))
+        end
+        if preparedMine > 0 then
+            Add(t.officer, "o:prepared", string.format("You withdrew %d %s: hand %s over in a trade.", preparedMine,
+                Plural(preparedMine, "request", "requests"), Plural(preparedMine, "it", "them")))
+        end
+        local needActions = (Needs and Needs.GetOfficerActionCount) and Needs:GetOfficerActionCount() or 0
+        if needActions > 0 then
+            Add(t.officer, "o:needs", string.format("%d Guild Needs %s waiting for an officer (approval or payout).", needActions,
+                Plural(needActions, "offer is", "offers are")))
+        end
+        local held = (VM.Ledger and VM.Ledger.GetHeldCash) and VM.Ledger:GetHeldCash(me) or 0
+        if held > 0 then
+            Add(t.officer, "o:held", string.format("You hold |cffffd700%s|r of member payments: deposit it in the Guild Bank.", VM:FormatMoney(held)))
+        end
+        local reset = VM.IsGuildMaster and VM:IsGuildMaster() and VM.GetPendingReset and VM:GetPendingReset()
+        if reset then
+            Add(t.officer, "o:reset", string.format("A guild-wide reset requested by %s waits for your approval (Settings).", tostring(reset.by or "an officer")))
+        end
+    end
+    return t
+end
+
+function N:InvalidateTasks() taskCacheAt = -1 end
+
+function N:GetTasks()
+    local now = Clock()
+    if not taskCache or taskCacheAt < 0 or (now - taskCacheAt) > 2 then
+        local ok, t = pcall(BuildTasks)
+        taskCache = ok and t or { mine = {}, officer = {} }
+        taskCacheAt = now
+    end
+    return taskCache
+end
+
+-- The Guild Bank got a new tab: news for everyone (first sight of the bank only remembers the count)
+function N:CheckBankTabs()
+    local s = Store()
+    local inv = VM.db and VM.db.inventory
+    local n = inv and tonumber(inv.numTabs) or 0
+    if not s or n <= 0 then return end
+    local seen = tonumber(s.tabs)
+    s.tabs = n
+    if seen and n > seen then
+        local label = VM.FormatTabLabel and VM:FormatTabLabel(n) or ("Tab " .. n)
+        VM:Notify(string.format("The Guild Bank has a new tab: %s (%d tabs now).", label, n), { key = "banktabs" })
+    end
+end
+
+-- New tasks since the last check (the first check of a session counts all): pop up once
+function N:CheckTasks()
+    self:InvalidateTasks()
+    self:CheckBankTabs()
+    local t = self:GetTasks()
+    local current, popup = {}, false
+    for group, list in pairs({ member = t.mine, officer = t.officer }) do
+        for _, task in ipairs(list) do
+            current[task.key] = true
+            if not seenTasks[task.key] and PopupsEnabled(group) then popup = true end
+        end
+    end
+    seenTasks = current
+    self:UpdateIndicators()
+    if popup then
+        wantShow = true
+        self:ScheduleShow()
+    end
+end
+
+-- Main window button and minimap mark
 function N:UpdateIndicators()
-    local n = self:GetUnreadCount()
+    local n = self:GetAttentionCount()
     local btn = VM.UI and VM.UI.noticeBtn
     if btn and btn.SetText then
         btn:SetText(n > 0 and string.format("Notices (%d)", n) or "Notices")
@@ -110,19 +305,20 @@ function N:CanPopUpNow()
     return true
 end
 
--- Pop up shortly after the notice (so several notices arrive as one), or later in a rest area
+-- Pop up shortly after the trigger (so several arrive as one), or later in a rest area
 function N:ScheduleShow()
-    if not PopupsEnabled() or showPending then return end
+    if not wantShow or showPending then return end
     showPending = true
     local function Run()
         showPending = false
-        if N:IsShown() then return end
-        if not PopupsEnabled() or N:GetUnreadCount() == 0 then return end
+        if N:IsShown() then wantShow = false return end
+        if not wantShow then return end
         if not N:CanPopUpNow() then
             waitingForRest = true
             return
         end
         waitingForRest = false
+        wantShow = false
         N:Show()
     end
     if C_Timer and C_Timer.After then C_Timer.After(0.5, Run) else Run() end
@@ -192,11 +388,14 @@ local function Build()
 
     local ok = Button(frame, 90, "OK", function() N:Hide() end)
     ok:SetPoint("BOTTOMRIGHT", -12, 12)
-    local clear = Button(frame, 90, "Clear all", function() N:Clear() end)
+    local clear = Button(frame, 90, "Clear news", function() N:Clear() end)
     clear:SetPoint("RIGHT", ok, "LEFT", -8, 0)
     frame.hint = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    frame.hint:SetPoint("BOTTOMLEFT", 14, 18)
-    frame.hint:SetText("Open again: Notices in the main window or /vm notices")
+    frame.hint:SetPoint("BOTTOMLEFT", 14, 12)
+    frame.hint:SetWidth(WIDTH - 230)
+    frame.hint:SetJustifyH("LEFT")
+    if frame.hint.SetWordWrap then frame.hint:SetWordWrap(true) end
+    frame.hint:SetText("Choose when this window opens: Settings > Messages. Open it again: Notices or /vm notices.")
 
     -- Hide first: a new frame starts shown, and the first Hide must not mark notices read
     frame:Hide()
@@ -213,36 +412,78 @@ local function FormatTime(at)
     return ""
 end
 
+local SECTION_COLORS = { mine = "ffd700", officer = "ffaa00", news = "26a6f2" }
+
+local function GetRow(i, child)
+    local r = rows[i]
+    if not r then
+        r = {}
+        r.time = child:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        r.text = child:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        r.text:SetJustifyH("LEFT")
+        if r.text.SetWordWrap then r.text:SetWordWrap(true) end
+        rows[i] = r
+    end
+    return r
+end
+
 function N:Render()
     if not frame then return end
-    local list = self:GetList()
     local child = frame.child
-    local y = 0
-    for i, e in ipairs(list) do
-        local r = rows[i]
-        if not r then
-            r = {}
-            r.time = child:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-            r.text = child:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-            r.text:SetJustifyH("LEFT")
-            r.text:SetWidth(WIDTH - 110)
-            if r.text.SetWordWrap then r.text:SetWordWrap(true) end
-            rows[i] = r
+    local t = self:GetTasks()
+    local news = self:GetNews()
+    local entries = {}
+    local function Section(key, title, list, isTask)
+        if #list == 0 then return end
+        table.insert(entries, { header = true, text = string.format("|cff%s%s|r", SECTION_COLORS[key], title) })
+        for _, e in ipairs(list) do
+            if isTask then
+                table.insert(entries, { task = true, text = e.text })
+            else
+                table.insert(entries, { news = e })
+            end
         end
+    end
+    Section("mine", "For you", t.mine, true)
+    Section("officer", "Officer to-do", t.officer, true)
+    Section("news", "News", news, false)
+
+    local y, n = 0, 0
+    for i, e in ipairs(entries) do
+        n = i
+        local r = GetRow(i, child)
         r.time:ClearAllPoints()
-        r.time:SetPoint("TOPLEFT", 2, -y)
-        r.time:SetText((e.read and "" or "|cffffaa00•|r ") .. FormatTime(e.at))
         r.text:ClearAllPoints()
-        r.text:SetPoint("TOPLEFT", 68, -y)
-        r.text:SetText(e.text)
-        if e.read then r.text:SetTextColor(0.65, 0.68, 0.72) else r.text:SetTextColor(1, 1, 1) end
+        if e.header then
+            if i > 1 then y = y + 4 end
+            r.time:SetText("")
+            r.text:SetPoint("TOPLEFT", 2, -y)
+            r.text:SetWidth(WIDTH - 60)
+            r.text:SetText(e.text)
+            r.text:SetTextColor(1, 1, 1)
+        elseif e.task then
+            r.time:SetPoint("TOPLEFT", 2, -y)
+            r.time:SetText("|cffffd700>|r")
+            r.text:SetPoint("TOPLEFT", 16, -y)
+            r.text:SetWidth(WIDTH - 74)
+            r.text:SetText(e.text)
+            r.text:SetTextColor(1, 1, 1)
+        else
+            local ne = e.news
+            r.time:SetPoint("TOPLEFT", 2, -y)
+            r.time:SetText((ne.read and "" or "|cffffaa00•|r ") .. FormatTime(ne.at))
+            r.text:SetPoint("TOPLEFT", 68, -y)
+            r.text:SetWidth(WIDTH - 126)
+            r.text:SetText(ne.text)
+            if ne.read then r.text:SetTextColor(0.65, 0.68, 0.72) else r.text:SetTextColor(1, 1, 1) end
+        end
         r.time:Show(); r.text:Show()
         local h = tonumber(r.text.GetStringHeight and r.text:GetStringHeight()) or 14
-        y = y + math.max(14, h) + 8
+        y = y + math.max(14, h) + (e.header and 4 or 8)
     end
-    for i = #list + 1, #rows do rows[i].time:Hide(); rows[i].text:Hide() end
+    for i = n + 1, #rows do rows[i].time:Hide(); rows[i].text:Hide() end
     child:SetHeight(math.max(10, y))
-    if #list == 0 then frame.empty:Show() else frame.empty:Hide() end
+    if n == 0 then frame.empty:Show() else frame.empty:Hide() end
 end
 
 function N:Show()
@@ -276,11 +517,18 @@ ev:SetScript("OnEvent", function(_, event)
             N:ScheduleShow()
         end
     elseif event == "PLAYER_LOGIN" then
-        -- Unread notices from the last session: show the window once the UI has settled
+        -- Once the UI and the guild roster have settled: unread news from the last session and the
+        -- open tasks (first check of a session) pop the window up once; then check tasks regularly
         if C_Timer and C_Timer.After then
             C_Timer.After(8, function()
-                N:UpdateIndicators()
-                if N:GetUnreadCount() > 0 then N:ScheduleShow() end
+                for _, e in ipairs(N:GetNews()) do
+                    if not e.read and PopupsEnabled(e.officer and "officer" or "member") then wantShow = true break end
+                end
+                N:CheckTasks()
+                N:ScheduleShow()
+                if C_Timer.NewTicker then
+                    C_Timer.NewTicker(TASK_CHECK_SECONDS, function() N:CheckTasks() end)
+                end
             end)
         end
     end

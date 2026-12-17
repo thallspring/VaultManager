@@ -2,8 +2,10 @@ local _, VM = ...
 VM.Notices = {}
 local N = VM.Notices
 
--- Important messages: a short line in chat plus a notice in the Notices window, which pops up
--- (after combat) and can be opened again from the main window or with /vm notices.
+-- Important messages: a short line in chat plus a notice in the Notices window. The window only pops
+-- up by itself in a rest area (city, inn: IsResting, also at max level), out of combat and outside
+-- instances, and only when the player chose popups; otherwise the Notices button and a mark on the
+-- minimap button show that there are unread notices. Open it any time with /vm notices.
 -- Kept per character (newest 50) in db.notices[character] = { list = { {text, at, key, read} } }
 
 local MAX_NOTICES = 50
@@ -11,7 +13,7 @@ local DEDUPE_SECONDS = 600     -- the same key within 10 minutes updates the not
 local WIDTH, HEIGHT = 440, 280
 
 local frame, rows = nil, {}
-local showPending, waitingForCombat = false, false
+local showPending, waitingForRest = false, false
 
 local function Now() return time() end
 
@@ -93,23 +95,34 @@ function N:UpdateIndicators()
             W.SetButtonAccent(btn, n > 0 and W.THEME.gold or nil)
         end
     end
+    if VM.Minimap and VM.Minimap.UpdateNoticeMark then VM.Minimap:UpdateNoticeMark(n) end
     if frame and frame:IsShown() then self:Render() end
 end
 
-local function InCombat()
-    return InCombatLockdown and InCombatLockdown() and true or false
+-- A popup may open by itself only in a rest area, out of combat and outside instances
+function N:CanPopUpNow()
+    if InCombatLockdown and InCombatLockdown() then return false end
+    if IsInInstance then
+        local inInstance = IsInInstance()
+        if inInstance then return false end
+    end
+    if IsResting then return IsResting() and true or false end
+    return true
 end
 
--- Pop up shortly after the notice (so several notices arrive as one), never during combat
+-- Pop up shortly after the notice (so several notices arrive as one), or later in a rest area
 function N:ScheduleShow()
     if not PopupsEnabled() or showPending then return end
     showPending = true
     local function Run()
         showPending = false
-        if InCombat() then
-            waitingForCombat = true
+        if N:IsShown() then return end
+        if not PopupsEnabled() or N:GetUnreadCount() == 0 then return end
+        if not N:CanPopUpNow() then
+            waitingForRest = true
             return
         end
+        waitingForRest = false
         N:Show()
     end
     if C_Timer and C_Timer.After then C_Timer.After(0.5, Run) else Run() end
@@ -254,10 +267,12 @@ end
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_REGEN_ENABLED")
 ev:RegisterEvent("PLAYER_LOGIN")
+ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+pcall(ev.RegisterEvent, ev, "PLAYER_UPDATE_RESTING")
 ev:SetScript("OnEvent", function(_, event)
-    if event == "PLAYER_REGEN_ENABLED" then
-        if waitingForCombat then
-            waitingForCombat = false
+    if event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_UPDATE_RESTING" or event == "PLAYER_ENTERING_WORLD" then
+        -- Entered a rest area / left combat or an instance: show what is waiting
+        if waitingForRest and N:CanPopUpNow() then
             N:ScheduleShow()
         end
     elseif event == "PLAYER_LOGIN" then

@@ -156,6 +156,9 @@ _G.hooksecurefunc = function(a, b, c)
 end
 _G.C_Timer = { After = function(sec, fn) table.insert(M.timers, { at = M.now + sec, fn = fn }) end }
 _G.InCombatLockdown = function() return false end
+M.resting = true
+_G.IsResting = function() return M.resting end
+_G.IsInInstance = function() return M.inInstance == true, M.inInstance and "party" or "none" end
 _G.IsInGuild = function() return true end
 _G.GetGuildInfo = function() return "Test Guild", "Officer Alt", M.playerRank or 1 end
 _G.IsGuildLeader = function() return false end

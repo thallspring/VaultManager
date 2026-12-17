@@ -1,4 +1,4 @@
--- Notices: important messages go to a list (per character) that pops up after combat
+-- Notices: important messages go to a list (per character) that pops up only in rest areas
 local M = dofile((arg[0]:match("^(.*[/\\])") or "") .. "wowmock.lua")
 local function say(...) io.write(table.concat({...}, " "), "\n") end
 local function check(label, cond) say(cond and "  OK  " or "  FAIL", label) end
@@ -35,10 +35,25 @@ M.fire("PLAYER_REGEN_ENABLED"); M.advance(1)
 check("popup after combat", frameShown())
 N:Hide()
 
+-- Outside a rest area (questing, dungeons): no popup until the player reaches a city or inn
+M.resting = false
+VM:Notify("While questing"); M.advance(1)
+check("no popup outside a rest area", not frameShown())
+M.resting = true; M.inInstance = true
+M.fire("PLAYER_UPDATE_RESTING"); M.advance(1)
+check("no popup inside an instance", not frameShown())
+M.inInstance = false
+M.fire("PLAYER_ENTERING_WORLD", false, false); M.advance(1)
+check("popup when entering a rest area", frameShown())
+N:Hide()
+
 -- Popups switched off: kept in the list only
 VM.db.uiPrefs.noticePopups = false
 VM:Notify("Quiet notice"); M.advance(1)
 check("no popup when switched off, still listed", not frameShown() and N:GetList()[1].text == "Quiet notice")
+check("minimap button marks unread notices", _G.VaultManagerMinimapButton and _G.VaultManagerMinimapButton.noticeMark:IsShown() == true)
+N:MarkAllRead()
+check("mark cleared when read", _G.VaultManagerMinimapButton.noticeMark:IsShown() == false)
 VM.db.uiPrefs.noticePopups = true
 
 -- At most 50, and per character

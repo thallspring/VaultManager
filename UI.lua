@@ -2178,7 +2178,7 @@ function UI:CreateMainFrame()
     local noticeBtn = CreateModernButton(headerBar, 92, 22, "Notices")
     noticeBtn:SetPoint("RIGHT", roleBtn, "LEFT", -8, 0)
     noticeBtn:SetScript("OnClick", function() if VM.Notices then VM.Notices:Toggle() end end)
-    AttachHelp(noticeBtn, "Important Vault Manager messages (requests, payments, resets, updates). New ones also pop up after combat.")
+    AttachHelp(noticeBtn, "Important Vault Manager messages (requests, payments, resets, updates). New ones pop up by themselves in cities and inns (Settings).")
     UI.noticeBtn = noticeBtn
     if VM.Notices then VM.Notices:UpdateIndicators() end
 
@@ -5440,8 +5440,8 @@ function UI:BuildSettingsPanel(panel)
     end)
     table.insert(memItems, rChat)
 
-    local rPopup = MakeSettingRow(mem, "Notice popups", "Show important messages in a popup window (after combat). They are always kept under Notices in the main window.")
-    panel.noticePopupCb = AddRowCheck(rPopup, "Pop up the Notices window for important messages.", function(cb)
+    local rPopup = MakeSettingRow(mem, "Notice popups", "Open the Notices window by itself in cities and inns (never in combat or instances). Off: only the Notices button and a ! on the minimap button.")
+    panel.noticePopupCb = AddRowCheck(rPopup, "Pop up the Notices window in rest areas; otherwise only show that there are new notices.", function(cb)
         GetUIPrefs().noticePopups = cb:GetChecked() and true or false
     end)
     table.insert(memItems, rPopup)

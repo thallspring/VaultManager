@@ -157,6 +157,15 @@ function MM:ResetPosition()
     end
 end
 
+function MM:UpdateNoticeMark(count)
+    if not minimapBtn or not minimapBtn.noticeMark then return end
+    if (tonumber(count) or 0) > 0 and not VM.isUnguilded then
+        minimapBtn.noticeMark:Show()
+    else
+        minimapBtn.noticeMark:Hide()
+    end
+end
+
 function MM:UpdateBadge()
     if not minimapBtn or not VM.db then return end
     if VM.isUnguilded then
@@ -287,6 +296,26 @@ function MM:Create()
     badge:Hide()
     minimapBtn.badge = badge
 
+    -- Unread notices: a gold "!" in the top-left corner
+    local mark = CreateFrame("Frame", nil, minimapBtn, "BackdropTemplate")
+    mark:SetSize(14, 14)
+    mark:SetPoint("TOPLEFT", -2, 2)
+    mark:SetFrameLevel(level + 2)
+    if not mark.SetBackdrop then Mixin(mark, BackdropTemplateMixin) end
+    mark:SetBackdrop({
+        bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
+        edgeFile = "Interface\\ChatFrame\\ChatFrameBackground",
+        tile = false, edgeSize = 1,
+    })
+    mark:SetBackdropColor(0.90, 0.72, 0.20, 1)
+    mark:SetBackdropBorderColor(0.05, 0.05, 0.05, 1)
+    local markText = mark:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    markText:SetPoint("CENTER", 0, 0)
+    markText:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+    markText:SetText("!")
+    mark:Hide()
+    minimapBtn.noticeMark = mark
+
     local badgeText = badge:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     badgeText:SetPoint("CENTER", 0, 0)
     badgeText:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
@@ -325,6 +354,10 @@ function MM:Create()
     -- Click actions
     minimapBtn:SetScript("OnClick", function(self, button)
         if self.isDragging then return end
+        if button == "LeftButton" and IsShiftKeyDown and IsShiftKeyDown() and VM.Notices then
+            VM.Notices:Toggle()
+            return
+        end
         if not VM.UI then return end
         if button == "LeftButton" then
             VM.UI:Toggle()
@@ -350,6 +383,10 @@ function MM:Create()
         else
             if VM.newerVersionAvailable then
                 GameTooltip:AddLine("A newer version is available on CurseForge!", 1, 0.8, 0.2)
+            end
+            local unread = VM.Notices and VM.Notices:GetUnreadCount() or 0
+            if unread > 0 then
+                GameTooltip:AddLine(string.format("%d unread notice%s (Shift-click or /vm notices)", unread, unread == 1 and "" or "s"), 0.90, 0.72, 0.20)
             end
 
             local pendingCount, approvedCount, preparedCount = CountOpenRequests()
@@ -411,6 +448,7 @@ function MM:Create()
     end)
 
     self:SyncVisibility()
+    if VM.Notices then VM.Notices:UpdateIndicators() end
 end
 
 -- Event-driven creation and badge refresh (no polling ticker)

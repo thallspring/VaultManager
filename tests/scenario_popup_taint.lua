@@ -5,7 +5,7 @@ local function say(...) io.write(table.concat({...}, " "), "\n") end
 local function check(label, cond) say(cond and "  OK  " or "  FAIL", label) end
 local root = arg[1] or "."
 local offenders = {}
-for _, f in ipairs({ "Core.lua", "BankScanner.lua", "Comms.lua", "Ledger.lua", "Fulfillment.lua", "Delivery.lua", "Needs.lua", "NeedsUI.lua", "Ranking.lua", "Minimap.lua", "UI.lua" }) do
+for _, f in ipairs({ "Core.lua", "Prices.lua", "BankScanner.lua", "Comms.lua", "Ledger.lua", "Fulfillment.lua", "Delivery.lua", "Needs.lua", "NeedsUI.lua", "Ranking.lua", "Minimap.lua", "UI.lua" }) do
     local h = io.open(root .. "/" .. f, "r")
     if h then
         local n = 0
@@ -18,7 +18,7 @@ for _, f in ipairs({ "Core.lua", "BankScanner.lua", "Comms.lua", "Ledger.lua", "
 end
 check("no addon code writes .data onto popup frames" .. (#offenders > 0 and (" (" .. table.concat(offenders, ", ") .. ")") or ""), #offenders == 0)
 
-local VM = M.load(root, { "Core.lua", "BankScanner.lua", "Comms.lua", "Ledger.lua", "Fulfillment.lua", "Delivery.lua", "Ranking.lua", "Minimap.lua", "UI.lua" })
+local VM = M.load(root, { "Core.lua", "Prices.lua", "BankScanner.lua", "Comms.lua", "Ledger.lua", "Fulfillment.lua", "Delivery.lua", "Ranking.lua", "Minimap.lua", "UI.lua" })
 M.fire("ADDON_LOADED", "VaultManager"); M.fire("PLAYER_LOGIN"); M.fire("PLAYER_ENTERING_WORLD", true, false); M.advance(6)
 VM.db.requests.ROWN = { id = "ROWN", requester = VM:GetPlayerName(), itemName = "Recipe", count = 1, status = "FULFILLED", quotedTotalPrice = 50000 }
 M.lastPopup = nil

@@ -462,7 +462,7 @@ function Comms:Init()
 end
 
 local function QueueFor(payload)
-    if payload:sub(1, 4) == "INV_" then return MSG_QUEUE_LOW end
+    if payload:sub(1, 4) == "INV_" or payload:sub(1, 6) == "PRICE|" then return MSG_QUEUE_LOW end
     if payload:sub(1, 3) == "TX|" or payload:sub(1, 5) == "NEED|" or payload:sub(1, 7) == "NOFFER|" then return MSG_QUEUE end
     return MSG_QUEUE_URGENT
 end
@@ -572,8 +572,10 @@ function Comms:SendHello()
     local addonVer = VM:GetAddonVersion()
     local build = VM.BUILD and (VM.BUILD:match("^(%S+)") or "") or ""
     local needTs = (VM.Needs and VM.Needs.GetMaxTimestamp) and VM.Needs.GetMaxTimestamp() or 0
-    self:SendRaw(string.format("HELLO|%d|%d|%d|%d|%d|%d|%d|%s|%s|%d",
-        VM.VERSION, epoch, invTs, reqTs, mainTs, ruleTs, txTs, EscapeStr(addonVer), EscapeStr(build), needTs))
+    -- Field 12 (2.0+): newest entry of the guild price list
+    local priceTs = (VM.Prices and VM.Prices.GetMaxTs) and VM.Prices:GetMaxTs() or 0
+    self:SendRaw(string.format("HELLO|%d|%d|%d|%d|%d|%d|%d|%s|%s|%d|%d",
+        VM.VERSION, epoch, invTs, reqTs, mainTs, ruleTs, txTs, EscapeStr(addonVer), EscapeStr(build), needTs, priceTs))
 end
 
 -- Peers' data epochs (from HELLO); messages from clients still on an older epoch are ignored so
@@ -785,6 +787,11 @@ function Comms:OnMessageReceived(msg, sender)
         return
     end
 
+    if cmd == "PRICE" then
+        if VM.Prices and VM.Prices:OnMessage(parts, sender) then ScheduleUIRefresh() end
+        return
+    end
+
     if cmd == "NEED" or cmd == "NOFFER" then
         if VM.Needs then
             VM.Needs:NoteNeedTraffic()
@@ -842,6 +849,10 @@ function Comms:OnMessageReceived(msg, sender)
         -- Guild Needs (1.6.0+ peers send their newest need/offer time as field 11)
         if #parts >= 11 and peerEpoch == myEpoch and VM.Needs then
             VM.Needs:OnPeerHello(tonumber(parts[11]) or 0)
+        end
+        -- Guild price list (2.0+ peers send their newest price time as field 12)
+        if #parts >= 12 and peerEpoch == myEpoch and VM.Prices then
+            VM.Prices:OnPeerHello(tonumber(parts[12]) or 0)
         end
         if peerEpoch < myEpoch then
             -- Peer missed a reset: admins re-announce the GM-approved epoch so it can catch up

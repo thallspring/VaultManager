@@ -689,7 +689,7 @@ function Needs:ApproveOffer(offerId)
     local o = db and db.needOffers[offerId]
     local need = o and db.needs[o.needId]
     if not o or not need or o.status ~= "OFFERED" then return end
-    local unit = VM:GetItemAHPrice(need.itemID) or 0
+    local unit = VM:GetEffectiveLivePrice(need.itemID, nil, 0) or 0
     self:SetOfferStatus(o, "APPROVED", { approvedBy = VM:CanonicalActor(VM:GetPlayerName()), unitPrice = unit })
     self:Refresh()
 end
@@ -816,7 +816,7 @@ function Needs:MatchDeposits()
             local delivered = math.min(got, tonumber(o.count) or 0)
             local depositTx = table.concat(ids, ",")
             local unit = tonumber(o.unitPrice) or 0
-            if unit <= 0 then unit = VM:GetItemAHPrice(need.itemID) or tonumber(first.unitPriceAtTime) or 0 end
+            if unit <= 0 then unit = VM:GetItemAHPrice(need.itemID) or VM:GetItemVendorPrice(need.itemID) or tonumber(first.unitPriceAtTime) or 0 end
             local payout = self:CalcPayout(need, unit, delivered)
             if payout > 0 then
                 self:SetOfferStatus(o, "DELIVERED", { delivered = delivered, depositTx = depositTx, unitPrice = unit, payout = payout })
@@ -859,7 +859,7 @@ function Needs:AutoOfferDeposits(used)
                 local room = (need.mode == "STOCK") and (tonumber(need.qty) or 0) or ((tonumber(need.qty) or 0) - covered)
                 if room <= 0 then break end
                 local n = math.min(tonumber(tx.count) or 0, room)
-                local unit = VM:GetItemAHPrice(need.itemID) or tonumber(tx.unitPriceAtTime) or 0
+                local unit = VM:GetItemAHPrice(need.itemID) or VM:GetItemVendorPrice(need.itemID) or tonumber(tx.unitPriceAtTime) or 0
                 local payout = self:CalcPayout(need, unit, n)
                 if n > 0 and payout > 0 then
                     local now = Now()

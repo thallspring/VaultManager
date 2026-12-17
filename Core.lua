@@ -9,7 +9,7 @@ _G.VaultManager = VM
 VM.PREFIX = "VMGR_V1"
 VM.VERSION = 9
 -- Development build marker: set to e.g. "1.6.0-dev.1 (date)" while testing, nil for releases
-VM.BUILD = "1.6.7-dev.2 (2026-12-16)"
+VM.BUILD = "2.0.0-dev.1 (2026-12-17)"
 VM.OFFICER_MAX_RANK_INDEX = 1
 -- Admin ranks (by index, never by name): 0 = Guild Master, 1 = the guild's built-in officer rank.
 -- Only admin ranks may change Vault Manager configuration (officer ranks, tab rules, guild reset).
@@ -1194,6 +1194,8 @@ local priceCacheCount = 0
 local PRICE_TTL, PRICE_MISS_TTL = 30, 5
 local LookupItemAHPrice
 
+-- Newest AH price known in the guild (own auction addon or the shared guild price list); nil when
+-- nobody in the guild has an AH price for the item. Never the vendor price.
 function VM:GetItemAHPrice(itemID, itemLink)
     if not itemID or itemID == 0 then return nil end
     local key = tostring(itemID) .. "|" .. tostring(itemLink or "")
@@ -1202,13 +1204,32 @@ function VM:GetItemAHPrice(itemID, itemLink)
     if hit and now < hit.untilT then
         return hit.price or nil
     end
-    local price = LookupItemAHPrice(itemID, itemLink)
+    local price
+    if self.Prices and self.Prices.GetBest then
+        price = self.Prices:GetBest(itemID, itemLink)
+    else
+        price = LookupItemAHPrice(itemID, itemLink)
+    end
     if not hit then
         priceCacheCount = priceCacheCount + 1
         if priceCacheCount > 2000 then priceCache, priceCacheCount = {}, 1 end
     end
     priceCache[key] = { price = price or false, untilT = now + (price and PRICE_TTL or PRICE_MISS_TTL) }
     return price
+end
+
+-- New shared prices arrived: forget cached lookups
+function VM:InvalidatePriceCache()
+    priceCache, priceCacheCount = {}, 0
+end
+
+-- Vendor sell price (last resort when nobody in the guild has an AH price)
+function VM:GetItemVendorPrice(itemID)
+    local id = tonumber(itemID)
+    if not id or id <= 0 or not GetItemInfo then return nil end
+    local _, _, _, _, _, _, _, _, _, _, sellPrice = GetItemInfo(id)
+    if type(sellPrice) == "number" and sellPrice > 0 then return sellPrice end
+    return nil
 end
 
 LookupItemAHPrice = function(itemID, itemLink)
@@ -1251,16 +1272,10 @@ LookupItemAHPrice = function(itemID, itemLink)
         end
     end
 
-    -- 5. Vendor Sell Price Fallback
-    if GetItemInfo then
-        local _, _, _, _, _, _, _, _, _, _, sellPrice = GetItemInfo(itemID)
-        if type(sellPrice) == "number" and sellPrice > 0 then
-            return sellPrice
-        end
-    end
-
     return nil
 end
+-- This client's own auction addon (no vendor price); used by the guild price list
+VM.LookupOwnAHPrice = function(itemID, itemLink) return LookupItemAHPrice(itemID, itemLink) end
 
 -- Max stack size for an item (nil when the item is not cached yet)
 function VM:GetItemMaxStack(itemID, itemLink)
@@ -1293,6 +1308,9 @@ function VM:GetEffectiveLivePrice(itemID, itemLink, fallbackScanPrice)
     if livePrice and livePrice > 0 then
         return livePrice
     end
+    -- Nobody in the guild has an AH price: vendor price, as before the shared price list
+    local vendor = self:GetItemVendorPrice(itemID)
+    if vendor then return vendor end
     if fallbackScanPrice and type(fallbackScanPrice) == "number" and fallbackScanPrice > 0 then
         return fallbackScanPrice
     end

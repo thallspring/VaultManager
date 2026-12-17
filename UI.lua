@@ -72,6 +72,25 @@ local THEME = {
 }
 
 if StaticPopupDialogs then
+    -- Approving a % of AH request for an item nobody in the guild has an AH price for
+    StaticPopupDialogs["VAULTMANAGER_APPROVE_VENDOR"] = {
+        text = "No AH price is known in the guild for %s.\n\n%s\n\nApprove anyway? (Members with an auction addon share prices automatically; scan the auction house to add one.)",
+        button1 = "Approve",
+        button2 = "Cancel",
+        OnAccept = function(self, data)
+            local d = data or self.data
+            if not d or not d.reqID or not VM.Fulfillment then return end
+            if d.withdraw then
+                VM.Fulfillment:ApproveAndWithdraw(d.reqID)
+            else
+                VM.Fulfillment:ApproveRequest(d.reqID)
+            end
+        end,
+        timeout = 0,
+        whileDead = true,
+        hideOnEscape = true,
+        preferredIndex = 3,
+    }
     StaticPopupDialogs["VAULTMANAGER_WRITEOFF"] = {
         text = "Write off this prepared request?\n\n%s\n\n100%% of the value will be charged to %s, who left the guild or is no longer an officer.",
         button1 = "Write Off",
@@ -818,7 +837,8 @@ local TAB_HELP = {
             "• The banner shows the tab rule: |cff44dd77Free-for-All|r (you pay nothing), |cffffcc33% of AH|r (you pay that share of the auction price, min 1g) or |cffff5555Locked|r (no requests).\n" ..
             "• Pick an amount and click |cff26a6f2Request|r. One request can hold up to 6 stacks. Your open request is shown as |cff44dd77Requested|r with a |cffff5555Cancel|r button.\n" ..
             "• |cff44dd77Avail|r subtracts items already requested by others (Res).\n" ..
-            "• |cff26a6f2Bank Value|r shows the current worth of the bank at live AH prices.\n\n" ..
+            "• |cff26a6f2Bank Value|r shows the current worth of the bank at live AH prices.\n" ..
+            "• Prices: the newest AH price in the guild. Members with an auction addon (Auctionator, TSM, ...) share theirs automatically. An orange |cffff8844*|r means nobody has an AH price for the item yet and the vendor price is used (hover the item for details).\n\n" ..
             "|cffffaa00Officers|r\n" ..
             "• |cff26a6f2Assign|r gives an item to a member directly (logged in the Ledger with the tab's price).\n" ..
             "• |cff26a6f2Scan Now|r rescans the open Guild Bank (normally automatic).",
@@ -2633,6 +2653,12 @@ local function CreateInventoryRow(content)
         local itm = row.itemData
         if itm then
             ShowItemTooltip(anchor, itm.itemLink or itm.link, itm.itemID, itm.name)
+            local src = VM.Prices and VM.Prices:Describe(itm.itemID, itm.itemLink or itm.link)
+            if src and GameTooltip:IsShown() then
+                GameTooltip:AddLine(" ")
+                GameTooltip:AddLine(src, 0.7, 0.7, 0.7, true)
+                GameTooltip:Show()
+            end
         end
     end
     local function OnRowLeave()
@@ -2884,12 +2910,15 @@ function UI:RefreshInventory()
                     end
 
                     local effectivePrice = VM:GetEffectiveLivePrice(item.itemID, item.itemLink or item.link, item.ahPrice)
+                    -- Vendor price (nobody in the guild has an AH price): marked with an orange *
+                    local vendorMark = (VM.Prices and tonumber(item.itemID) and tonumber(item.itemID) > 0
+                        and not VM.Prices:HasAHPrice(item.itemID, item.itemLink or item.link)) and " |cffff8844*|r" or ""
                     if effectivePrice > 0 then
                         if rule.mode == "PERCENT" then
                             local memberPrice = VM:CalculateMemberTotalPrice(effectivePrice, selectedQty, rule)
-                            row.priceText:SetText("Price: " .. VM:FormatMoney(memberPrice))
+                            row.priceText:SetText("Price: " .. VM:FormatMoney(memberPrice) .. vendorMark)
                         else
-                            row.priceText:SetText("AH: " .. VM:FormatMoney(effectivePrice))
+                            row.priceText:SetText("AH: " .. VM:FormatMoney(effectivePrice) .. vendorMark)
                         end
                     else
                         row.priceText:SetText("|cff777777AH: Unknown|r")
@@ -3073,6 +3102,18 @@ local function CreateRequestRow(content)
         HideItemTooltip()
     end)
 
+    -- % of AH request without any AH price in the guild: confirm before the vendor price is locked
+    local function ConfirmVendorPrice(req, withdraw)
+        if req.isGoldRequest or req.priceMode ~= "PERCENT" or not VM.Prices or not StaticPopup_Show then return false end
+        local id = tonumber(req.itemID)
+        if not id or id <= 0 or VM.Prices:HasAHPrice(id, req.itemLink) then return false end
+        local unit = VM:GetEffectiveLivePrice(id, req.itemLink, req.priceAtRequest or req.quotedUnitPrice)
+        local total = VM:CalculateMemberTotalPrice(unit, tonumber(req.count) or 1, { mode = "PERCENT", percent = req.pricePercent or 50 })
+        local line = string.format("The vendor price is used instead: %s pays %s.", VM:NormalizeName(req.requester or "?"), VM:FormatMoneyPlain(total))
+        StaticPopup_Show("VAULTMANAGER_APPROVE_VENDOR", req.itemName or req.itemLink or "this item", line, { reqID = req.id, withdraw = withdraw })
+        return true
+    end
+
     local function ExecuteAction(actionKey, req)
         if not req or not actionKey then return end
         -- Buttons shift between states (Prepare -> Complete); block accidental double clicks
@@ -3080,7 +3121,7 @@ local function CreateRequestRow(content)
         if row.actionLockUntil and nowGT < row.actionLockUntil then return end
         row.actionLockUntil = nowGT + 1.0
         if actionKey == "APPROVE" then
-            VM.Fulfillment:ApproveRequest(req.id)
+            if not ConfirmVendorPrice(req, false) then VM.Fulfillment:ApproveRequest(req.id) end
         elseif actionKey == "REJECT" or actionKey == "CANCEL" then
             VM.Fulfillment:RejectRequest(req.id)
         elseif actionKey == "CANCEL_OWN" then
@@ -3098,7 +3139,7 @@ local function CreateRequestRow(content)
             local desc = string.format("%s owes %s for %dx %s", req.requester or "?", VM:FormatMoneyPlain(owed), req.count or 1, req.itemName or "Item")
             if StaticPopup_Show then StaticPopup_Show("VAULTMANAGER_WRITEOFF_DEBT", desc, req.requester or "?", { reqID = req.id }) end
         elseif actionKey == "APPROVE_WITHDRAW" then
-            VM.Fulfillment:ApproveAndWithdraw(req.id)
+            if not ConfirmVendorPrice(req, true) then VM.Fulfillment:ApproveAndWithdraw(req.id) end
         elseif actionKey == "COD_RETURNED" then
             VM.Fulfillment:MarkCodReturned(req.id)
         elseif actionKey == "REFUND" then

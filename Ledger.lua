@@ -865,7 +865,7 @@ function Ledger:RecordTransferDeposit(officerName, depositCopper, transferCopper
 end
 
 function Ledger:RecordDeposit(playerName, itemID, itemLink, count, source, customTimestamp, tab, isFFA)
-    local ahPrice = VM:GetItemAHPrice(itemID, itemLink) or 0
+    local ahPrice = VM:GetEffectiveLivePrice(itemID, itemLink, 0) or 0
     local cleanLink = itemLink or "item:0"
     local itemName = "Item " .. tostring(itemID or 0)
     if cleanLink:find("%[") then

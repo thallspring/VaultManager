@@ -2,7 +2,7 @@
 local root = arg[1]
 local M = dofile((arg[0]:match("^(.*[/\\])") or "") .. "wowmock.lua")
 local function say(...) io.write(table.concat({...}, " "), "\n") end
-local VM = M.load(root, { "Core.lua", "BankScanner.lua", "Comms.lua", "Ledger.lua", "Fulfillment.lua", "Ranking.lua", "Minimap.lua", "UI.lua" })
+local VM = M.load(root, { "Core.lua", "Prices.lua", "BankScanner.lua", "Comms.lua", "Ledger.lua", "Fulfillment.lua", "Ranking.lua", "Minimap.lua", "UI.lua" })
 M.fire("ADDON_LOADED", "VaultManager"); M.fire("PLAYER_LOGIN"); M.fire("PLAYER_ENTERING_WORLD", true, false); M.advance(6)
 _G.QueryGuildBankTab = function() end
 _G.QueryGuildBankLog = function() end

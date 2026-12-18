@@ -8,6 +8,9 @@ Decisions made with the user that still apply. Newest context first within each 
 * **Vendor price only as last resort** (no AH price anywhere in the guild): marked with an orange `*` in the Vault, named in the tooltip, and the officer must confirm before approving.
 * **No age limit** on shared prices; the tooltip shows who shared it and how old it is.
 * The price is locked at approval (now from the shared price list).
+* **Member price per item:** officers (all of them) choose tab default, 0%, 25%, 50% or 75% of AH per item. One rule per item for **all tabs**; it overrides the tab rule, a locked tab stays locked. Only officers see the control and the marker; members see the resulting price.
+* **0% means the guild pays everything:** the member owes nothing and it does not count against the member in the Ranking (unlike a Free-for-All tab, which debits the full value).
+* A changed item price applies to requests **not yet approved**; approved requests keep their locked price.
 * Default tab rule for the guild is 50% of AH (whole gold, min 1g); tab rules stay configurable per guild.
 
 ## Notices (2.0)

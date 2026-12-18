@@ -9,7 +9,7 @@ _G.VaultManager = VM
 VM.PREFIX = "VMGR_V1"
 VM.VERSION = 9
 -- Development build marker: set to e.g. "1.6.0-dev.1 (date)" while testing, nil for releases
-VM.BUILD = "2.0.0-dev.5 (2026-12-17)"
+VM.BUILD = "2.0.0-dev.6 (2026-12-18)"
 VM.OFFICER_MAX_RANK_INDEX = 1
 -- Admin ranks (by index, never by name): 0 = Guild Master, 1 = the guild's built-in officer rank.
 -- Only admin ranks may change Vault Manager configuration (officer ranks, tab rules, guild reset).
@@ -1332,6 +1332,8 @@ function VM:CalculateMemberTotalPrice(unitAHPrice, count, rule)
         local unit = tonumber(unitAHPrice) or 0
         if unit <= 0 then return 0 end
         local pct = tonumber(rule.percent) or 50
+        -- 0% (item price rule): free, the guild pays the full value
+        if pct <= 0 then return 0 end
         local rawTotal = unit * (pct / 100) * qty
         return math.max(10000, math.floor((rawTotal + 5000) / 10000) * 10000)
     else
@@ -1457,6 +1459,16 @@ function VM:GetTabRule(tabIndex)
         end
     end
     return self.db.tabRules[tabIndex]
+end
+
+-- Price rule for an item in a tab: the item's own percent (officers, all tabs) wins over the tab rule;
+-- a locked tab stays locked. Returns { mode, percent, item = true when the item rule applies }
+function VM:GetEffectivePriceRule(tabIndex, itemID)
+    local tabRule = self:GetTabRule(tonumber(tabIndex) or 1)
+    if tabRule.mode == "LOCKED" then return tabRule end
+    local pct = self.ItemRules and self.ItemRules:Get(itemID)
+    if pct then return { mode = "PERCENT", percent = pct, item = true } end
+    return tabRule
 end
 
 function VM:ComputeRuleSignature(guildName, tabIdx, rule)

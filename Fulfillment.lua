@@ -1027,6 +1027,8 @@ function Fulfillment:CreateRequest(tabIndex, itemKey, count)
         return
     end
 
+    -- The item's own price (officers, all tabs) wins over the tab rule
+    rule = VM:GetEffectivePriceRule(tabIndex, itemData.itemID)
     local effectivePrice = VM:GetEffectiveLivePrice(itemData.itemID, itemData.link or itemData.itemLink, itemData.ahPrice)
     local quotedTotal = VM:CalculateMemberTotalPrice(effectivePrice, qty, rule)
     local quotedUnit = (qty > 0) and math.floor(quotedTotal / qty) or quotedTotal
@@ -1133,7 +1135,15 @@ function Fulfillment:ApproveRequest(reqID)
     req.approvedAt = now
     req.updatedAt = now
 
-    -- Lock the member price at approval: Ledger, CoD, trade whisper and debt all use this amount
+    -- Lock the member price at approval: Ledger, CoD, trade whisper and debt all use this amount.
+    -- The current price rule applies (an item price set after the request was made counts here)
+    if not req.isGoldRequest and (req.priceMode == "PERCENT" or req.priceMode == "FREE") and tonumber(req.tab) then
+        local rule = VM:GetEffectivePriceRule(tonumber(req.tab), req.itemID)
+        if rule.mode == "PERCENT" or rule.mode == "FREE" then
+            req.priceMode = rule.mode
+            req.pricePercent = rule.percent or 0
+        end
+    end
     if not req.isGoldRequest then
         local live = VM:GetEffectiveLivePrice(req.itemID, req.itemLink, req.priceAtRequest or req.quotedUnitPrice)
         if live and live > 0 then

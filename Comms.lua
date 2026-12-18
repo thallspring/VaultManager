@@ -574,8 +574,10 @@ function Comms:SendHello()
     local needTs = (VM.Needs and VM.Needs.GetMaxTimestamp) and VM.Needs.GetMaxTimestamp() or 0
     -- Field 12 (2.0+): newest entry of the guild price list
     local priceTs = (VM.Prices and VM.Prices.GetMaxTs) and VM.Prices:GetMaxTs() or 0
-    self:SendRaw(string.format("HELLO|%d|%d|%d|%d|%d|%d|%d|%s|%s|%d|%d",
-        VM.VERSION, epoch, invTs, reqTs, mainTs, ruleTs, txTs, EscapeStr(addonVer), EscapeStr(build), needTs, priceTs))
+    -- Field 13 (2.0+): newest item price rule
+    local itemRuleTs = (VM.ItemRules and VM.ItemRules.GetMaxTs) and VM.ItemRules:GetMaxTs() or 0
+    self:SendRaw(string.format("HELLO|%d|%d|%d|%d|%d|%d|%d|%s|%s|%d|%d|%d",
+        VM.VERSION, epoch, invTs, reqTs, mainTs, ruleTs, txTs, EscapeStr(addonVer), EscapeStr(build), needTs, priceTs, itemRuleTs))
 end
 
 -- Peers' data epochs (from HELLO); messages from clients still on an older epoch are ignored so
@@ -792,6 +794,11 @@ function Comms:OnMessageReceived(msg, sender)
         return
     end
 
+    if cmd == "IRULE" then
+        if VM.ItemRules and VM.ItemRules:OnMessage(parts, sender, fromOfficer) then ScheduleUIRefresh() end
+        return
+    end
+
     if cmd == "NEED" or cmd == "NOFFER" then
         if VM.Needs then
             VM.Needs:NoteNeedTraffic()
@@ -853,6 +860,10 @@ function Comms:OnMessageReceived(msg, sender)
         -- Guild price list (2.0+ peers send their newest price time as field 12)
         if #parts >= 12 and peerEpoch == myEpoch and VM.Prices then
             VM.Prices:OnPeerHello(tonumber(parts[12]) or 0)
+        end
+        -- Item price rules (2.0+ peers send their newest rule time as field 13)
+        if #parts >= 13 and peerEpoch == myEpoch and VM.ItemRules then
+            VM.ItemRules:OnPeerHello(tonumber(parts[13]) or 0)
         end
         if peerEpoch < myEpoch then
             -- Peer missed a reset: admins re-announce the GM-approved epoch so it can catch up

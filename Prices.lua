@@ -266,3 +266,127 @@ f:SetScript("OnEvent", function(_, event)
         Prices:SchedulePublish(10 + math.random() * 10)
     end
 end)
+--------------------------------------------------------------------------------
+-- Item price rules (2.0): officers set a member price per item (0/25/50/75% of AH) that applies
+-- in every tab; without one the tab rule decides. Synced to everyone (the member's client works out
+-- the price shown and quoted), but only officers see and change the rules.
+--   db.itemRules[itemID] = { pct = 0..75 or -1 (back to the tab rule), at, by }
+-- Message: IRULE|<mode>|<id>:<code>:<at>,...  (base 36; code = pct + 1, 0 = tab default)
+--------------------------------------------------------------------------------
+VM.ItemRules = {}
+local IR = VM.ItemRules
+IR.STEPS = { 0, 25, 50, 75 }
+
+local function RuleStore()
+    if not VM.db then return {} end
+    VM.db.itemRules = VM.db.itemRules or {}
+    return VM.db.itemRules
+end
+
+local function ValidPct(p)
+    p = tonumber(p)
+    return p == 0 or p == 25 or p == 50 or p == 75
+end
+
+-- Percent for the item, or nil (tab rule applies)
+function IR:Get(itemID)
+    local e = RuleStore()[tonumber(itemID) or itemID]
+    if type(e) == "table" and ValidPct(e.pct) then return tonumber(e.pct), e end
+    return nil
+end
+
+function IR:GetMaxTs()
+    local m = 0
+    for _, e in pairs(RuleStore()) do
+        local at = type(e) == "table" and tonumber(e.at) or 0
+        if at > m then m = at end
+    end
+    return m
+end
+
+local function SendRules(mode, entries)
+    if not VM.Comms or #entries == 0 then return 0 end
+    local limit = MaxPayload()
+    local head = "IRULE|" .. mode .. "|"
+    local parts, len, sent = {}, #head, 0
+    local function Flush()
+        if #parts > 0 then
+            VM.Comms:SendRaw(head .. table.concat(parts, ","))
+            sent = sent + 1
+            parts, len = {}, #head
+        end
+    end
+    for _, e in ipairs(entries) do
+        local code = ValidPct(e.pct) and (tonumber(e.pct) + 1) or 0
+        local s = ToB36(e.id) .. ":" .. ToB36(code) .. ":" .. ToB36(e.at)
+        if len + #s + 1 > limit then Flush() end
+        table.insert(parts, s)
+        len = len + #s + 1
+    end
+    Flush()
+    return sent
+end
+
+-- Officer: set the member price for an item in all tabs; pct nil = back to the tab rule
+function IR:Set(itemID, pct)
+    local id = tonumber(itemID)
+    if not id or id <= 0 or not (VM.IsOfficer and VM:IsOfficer()) then return false end
+    if pct ~= nil and not ValidPct(pct) then return false end
+    local e = { pct = pct ~= nil and tonumber(pct) or -1, at = Now(), by = VM:GetPlayerName() }
+    RuleStore()[id] = e
+    SendRules("p", { { id = id, pct = e.pct, at = e.at } })
+    if VM.InvalidatePriceCache then VM:InvalidatePriceCache() end
+    if VM.UI and VM.UI.RefreshAll then VM.UI:RefreshAll() end
+    return true
+end
+
+-- Only officers' rules are accepted; newest wins
+function IR:OnMessage(parts, sender, fromOfficer)
+    local mode = parts[2]
+    if mode == "r" then self.lastAnswerSeenAt = GetTime and GetTime() or 0 end
+    if not fromOfficer then return false end
+    local store = RuleStore()
+    local now = Now()
+    local changed = false
+    for entry in tostring(parts[3] or ""):gmatch("[^,]+") do
+        local a, b, c = entry:match("^([0-9a-z]+):([0-9a-z]+):([0-9a-z]+)$")
+        local id, code, at = FromB36(a), FromB36(b), FromB36(c)
+        if id and code and at and id > 0 and at <= now + 300 then
+            local pct = code > 0 and (code - 1) or -1
+            if pct == -1 or ValidPct(pct) then
+                local s = store[id]
+                if not s or at > (tonumber(s.at) or 0) then
+                    store[id] = { pct = pct, at = at, by = sender }
+                    changed = true
+                end
+            end
+        end
+    end
+    return changed
+end
+
+-- A peer has older rules (HELLO field 13): one member answers with what changed since
+function IR:OnPeerHello(peerTs)
+    peerTs = tonumber(peerTs) or 0
+    if self:GetMaxTs() <= peerTs then return end
+    if self.answerSince then
+        self.answerSince = math.min(self.answerSince, peerTs)
+        return
+    end
+    self.answerSince = peerTs
+    local function Run()
+        local since = IR.answerSince or 0
+        IR.answerSince = nil
+        local nowGT = GetTime and GetTime() or 0
+        if IR.lastAnswerSeenAt and (nowGT - IR.lastAnswerSeenAt) < ANSWER_SUPPRESS then return end
+        local entries = {}
+        for id, e in pairs(RuleStore()) do
+            if type(e) == "table" and (tonumber(e.at) or 0) > since and tonumber(id) then
+                table.insert(entries, { id = tonumber(id), pct = e.pct, at = tonumber(e.at) })
+            end
+        end
+        table.sort(entries, function(a, b) return a.at > b.at end)
+        SendRules("r", entries)
+    end
+    if C_Timer and C_Timer.After then C_Timer.After(2 + math.random() * 6, Run) else Run() end
+end

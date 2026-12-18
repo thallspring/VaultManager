@@ -1439,7 +1439,7 @@ function UI:CreateAssignModal()
     qtyBox:SetScript("OnTextChanged", function()
         if not STATE.selectedAssignItem then return end
         local qty = math.max(1, tonumber(qtyBox:GetText()) or 1)
-        local rule = VM:GetTabRule(STATE.selectedAssignTab)
+        local rule = VM:GetEffectivePriceRule(STATE.selectedAssignTab, STATE.selectedAssignItem.itemID)
         local effPrice = VM:GetEffectiveLivePrice(
             STATE.selectedAssignItem.itemID,
             STATE.selectedAssignItem.itemLink or STATE.selectedAssignItem.link,
@@ -1470,7 +1470,7 @@ function UI:CreateAssignModal()
         local recipNorm = VM:NormalizeName(STATE.selectedAssignRecipient)
         local mainName = VM:GetMainFor(recipNorm)
 
-        local rule = VM:GetTabRule(STATE.selectedAssignTab)
+        local rule = VM:GetEffectivePriceRule(STATE.selectedAssignTab, item.itemID)
         local now = time()
         local tx = {
             id = string.format("OUT_ASGN_%d_%d", now, math.random(1000, 9999)),
@@ -1526,7 +1526,7 @@ function UI:OpenAssignModal(item, tabIndex)
     assignModalFrame.itemLbl:SetText(string.format("Item: %s (Stock: %d)", item.link or item.name, item.count))
     assignModalFrame.qtyBox:SetText("1")
 
-    local rule = VM:GetTabRule(tabIndex)
+    local rule = VM:GetEffectivePriceRule(tabIndex, item.itemID)
     local effPrice = VM:GetEffectiveLivePrice(item.itemID, item.itemLink or item.link, item.ahPrice)
     local totalCharged = VM:CalculateMemberTotalPrice(effPrice, 1, rule)
 
@@ -2721,7 +2721,47 @@ local function CreateInventoryRow(content)
         UI:OpenAssignModal(row.itemData, row.tabIndex)
     end)
 
+    -- Officers: click the price to set this item's member price (all tabs); members never see it
+    row.priceBtn = CreateFrame("Button", nil, row)
+    row.priceBtn:SetPoint("LEFT", 370, 0)
+    row.priceBtn:SetSize(112, 22)
+    row.priceBtn:SetScript("OnClick", function(selfBtn)
+        if row.itemData and VM:IsOfficer() then UI:OpenItemPriceMenu(selfBtn, row.itemData) end
+    end)
+    row.priceBtn:SetScript("OnEnter", function(selfBtn)
+        if not row.itemData then return end
+        GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("Member price for this item", 1, 0.82, 0)
+        local pct, e = VM.ItemRules and VM.ItemRules:Get(row.itemData.itemID)
+        if pct then
+            GameTooltip:AddLine(string.format("Own price: %s in every tab%s.", pct == 0 and "free" or (pct .. "% of AH"),
+                (e and e.by and e.by ~= "") and (" (set by " .. VM:NormalizeName(e.by) .. ")") or ""), 1, 1, 1, true)
+        else
+            GameTooltip:AddLine("Follows the tab rule.", 1, 1, 1, true)
+        end
+        GameTooltip:AddLine("Click to change it (officers only; members only see the price).", 0.6, 0.6, 0.6, true)
+        GameTooltip:Show()
+    end)
+    row.priceBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    row.priceBtn:Hide()
+
     return row
+end
+
+-- Officer menu: member price of one item in every tab (tab default, 0/25/50/75% of AH)
+function UI:OpenItemPriceMenu(anchor, item)
+    local id = tonumber(item and item.itemID)
+    if not id or id <= 0 or not VM.ItemRules then return end
+    local options = { { key = "TAB", label = "Tab default" } }
+    for _, p in ipairs(VM.ItemRules.STEPS) do
+        table.insert(options, { key = p, label = p == 0 and "0% (free)" or (p .. "% of AH") })
+    end
+    local current = VM.ItemRules:Get(id) or "TAB"
+    self:OpenChoiceMenu(anchor, options, current, function(key)
+        VM.ItemRules:Set(id, key ~= "TAB" and key or nil)
+        VM:Print(string.format("Member price for %s: %s.", item.link or item.name or "item",
+            key == "TAB" and "tab default" or (key == 0 and "free" or (key .. "% of AH"))))
+    end)
 end
 
 function UI:RefreshInventory()
@@ -2923,10 +2963,16 @@ function UI:RefreshInventory()
                     -- Vendor price (nobody in the guild has an AH price): marked with an orange *
                     local vendorMark = (VM.Prices and tonumber(item.itemID) and tonumber(item.itemID) > 0
                         and not VM.Prices:HasAHPrice(item.itemID, item.itemLink or item.link)) and " |cffff8844*|r" or ""
-                    if effectivePrice > 0 then
-                        if rule.mode == "PERCENT" then
-                            local memberPrice = VM:CalculateMemberTotalPrice(effectivePrice, selectedQty, rule)
-                            row.priceText:SetText("Price: " .. VM:FormatMoney(memberPrice) .. vendorMark)
+                    local itemRule = VM:GetEffectivePriceRule(STATE.selectedBankTab, item.itemID)
+                    -- Officers see which items have their own price (blue +); members only the price
+                    local ruleMark = (isOff and itemRule.item) and " |cff26a6f2+|r" or ""
+                    row.priceBtn:SetShown(isOff and tonumber(item.itemID) ~= nil and tonumber(item.itemID) > 0)
+                    if itemRule.item and itemRule.mode == "PERCENT" and (tonumber(itemRule.percent) or 0) <= 0 then
+                        row.priceText:SetText("Price: |cff44dd77Free|r" .. ruleMark)
+                    elseif effectivePrice > 0 then
+                        if itemRule.mode == "PERCENT" then
+                            local memberPrice = VM:CalculateMemberTotalPrice(effectivePrice, selectedQty, itemRule)
+                            row.priceText:SetText("Price: " .. VM:FormatMoney(memberPrice) .. vendorMark .. ruleMark)
                         else
                             row.priceText:SetText("AH: " .. VM:FormatMoney(effectivePrice) .. vendorMark)
                         end

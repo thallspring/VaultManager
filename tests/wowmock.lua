@@ -229,19 +229,34 @@ _G.PickupGuildBankItem = function(t, s)
         M.queueEvent("GUILDBANKBAGSLOTS_CHANGED", 0.3)
         return
     end
+    if M.cursor and M.cursor.gb then
+        -- move inside the Guild Bank (split into an empty slot); not written to the bank log
+        local c = M.cursor
+        if M.bank.tabs[t][s] then return end
+        local src = M.bank.tabs[c.gb[1]][c.gb[2]]
+        M.cursor = nil
+        src.count = src.count - c.count; if src.count <= 0 then M.bank.tabs[c.gb[1]][c.gb[2]] = nil end
+        M.queueFn(function() M.bank.tabs[t][s] = { id = c.id, count = c.count }; M.fire("GUILDBANKBAGSLOTS_CHANGED") end, 0.3)
+        return
+    end
     if M.bank.lockMoves and M.now < (M.bank.busyUntil or 0) then return end
     local it = M.bank.tabs[t][s]; if it then M.cursor = { id = it.id, count = it.count, gb = { t, s } } end
 end
 _G.SplitGuildBankItem = function(t, s, n)
     if not M.bank.open then return end
     if M.bank.lockMoves and M.now < (M.bank.busyUntil or 0) then return end
-    local it = M.bank.tabs[t][s]; if it then M.cursor = { id = it.id, count = n, gb = { t, s } } end
+    local it = M.bank.tabs[t][s]; if it then M.cursor = { id = it.id, count = n, gb = { t, s }, split = (n < it.count) or nil } end
 end
 _G.GetCursorInfo = function() if M.cursor then return "item", M.cursor.id end end
 _G.CursorHasItem = function() return M.cursor ~= nil end
 _G.ClearCursor = function() M.cursor = nil end
 local function bagPlace(bag, slot)
     local c = M.cursor; if not c then return end
+    if c.gb and c.split and M.bank.noSplitWithdraw then
+        -- WoW Forever: part of a stack cannot leave the Guild Bank; the split stays on the cursor
+        M.fire("UI_ERROR_MESSAGE", 0, "Cannot deposit, withdraw or combine split stacks")
+        return
+    end
     if c.gb then
         local t, s = c.gb[1], c.gb[2]
         local it = M.bank.tabs[t][s]

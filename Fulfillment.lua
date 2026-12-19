@@ -1252,6 +1252,7 @@ local WITHDRAW_VERIFY_TIMEOUT = 5
 local withdrawSession = nil
 -- Items of a request that already reached the bags in an earlier, partly failed attempt (local only)
 Fulfillment.partialWithdrawn = Fulfillment.partialWithdrawn or {}
+Fulfillment.withdrawFailures = Fulfillment.withdrawFailures or {}
 
 local function CountMatchingInBags(req)
     local total = 0
@@ -1320,6 +1321,8 @@ function Fulfillment:FailWithdraw(reason)
 
     local detail = s.lastError and (" Server: " .. s.lastError) or ""
     VM:Print(string.format("|cffff4444Withdraw failed: %s%s Request stays APPROVED.|r", reason or "withdrawal was not confirmed.", detail))
+    -- Shown on the request row until the next attempt succeeds (local only)
+    self.withdrawFailures[req.id] = { reason = s.lastError or reason or "withdrawal was not confirmed", at = time() }
     if gained > 0 then
         if s.kind == "ITEM" then
             -- Remember what already arrived, so the next Withdraw only takes the rest
@@ -1352,6 +1355,7 @@ function Fulfillment:CheckWithdrawVerification()
         local kind = s.kind
         EndWithdrawSession()
         self.partialWithdrawn[req.id] = nil
+        self.withdrawFailures[req.id] = nil
         local live = VM.db.requests[req.id]
         if live and live.status == "APPROVED" then
             self:FinalizePreparedState(live, true)
@@ -1406,6 +1410,49 @@ function Fulfillment:ExecuteBankWithdrawSteps(req, tab, steps)
                 C_Timer.After(0.5, function() RunStep(idx, tries + 1) end)
                 return
             end
+        end
+
+        -- This server refuses to withdraw part of a stack ("Cannot deposit, withdraw or combine split
+        -- stacks"): split it inside the Guild Bank into a free slot first, wait until the new stack is
+        -- there, then withdraw that whole stack (moves within a tab are not in the bank log)
+        if not step.isFullStack and step.splitTo then
+            if step.splitDone then
+                local _, cnt = GetGuildBankItemInfo(tab, step.splitTo)
+                if tonumber(cnt) == step.takeCount then
+                    step.isFullStack = true
+                    step.gbSlot = step.splitTo
+                    RunStep(idx, 0)
+                elseif tries < 12 and C_Timer and C_Timer.After then
+                    if tries % 4 == 3 and QueryGuildBankTab then QueryGuildBankTab(tab) end
+                    C_Timer.After(0.5, function() RunStep(idx, tries + 1) end)
+                else
+                    Fulfillment:FailWithdraw("the stack could not be split inside the Guild Bank.")
+                end
+                return
+            end
+            ClearCursor()
+            if SplitGuildBankItem then SplitGuildBankItem(tab, step.gbSlot, step.takeCount) end
+            if GetCursorInfo and not GetCursorInfo() then
+                if tries < 12 and C_Timer and C_Timer.After then
+                    C_Timer.After(0.5, function() RunStep(idx, tries + 1) end)
+                    return
+                end
+                Fulfillment:FailWithdraw("nothing could be picked up from the Guild Bank. Make sure the Guild Bank window is open and you are standing at the banker.")
+                return
+            end
+            if PickupGuildBankItem then PickupGuildBankItem(tab, step.splitTo) end
+            if CursorHasItem and CursorHasItem() then
+                ClearCursor()
+                Fulfillment:FailWithdraw("the stack could not be split inside the Guild Bank.")
+                return
+            end
+            step.splitDone = true
+            if C_Timer and C_Timer.After then
+                C_Timer.After(0.5, function() RunStep(idx, 0) end)
+            else
+                RunStep(idx, 0)
+            end
+            return
         end
 
         ClearCursor()
@@ -1561,6 +1608,13 @@ local function BeginPrepare(self, req)
         local steps = {}
         local remaining = needed
         local emptyIdx = 1
+        local gbEmpties = {}
+        for slot = 1, MAX_SLOTS_PER_TAB do
+            if not GetGuildBankItemLink(targetTab, slot) and not GetGuildBankItemInfo(targetTab, slot) then
+                table.insert(gbEmpties, slot)
+            end
+        end
+        local gbEmptyIdx = 1
 
         for _, slotInfo in ipairs(matchingSlots) do
             if remaining <= 0 then break end
@@ -1570,10 +1624,20 @@ local function BeginPrepare(self, req)
                 return
             end
             local take = math.min(slotInfo.count, remaining)
+            local splitTo = nil
+            if take < slotInfo.count then
+                splitTo = gbEmpties[gbEmptyIdx]
+                if not splitTo then
+                    Fulfillment:FailWithdraw(string.format("free one slot in Tab %d of the Guild Bank, so the stack can be split there (part of a stack cannot be withdrawn directly).", targetTab))
+                    return
+                end
+                gbEmptyIdx = gbEmptyIdx + 1
+            end
             table.insert(steps, {
                 gbSlot = slotInfo.slot,
                 takeCount = take,
                 isFullStack = (take == slotInfo.count),
+                splitTo = splitTo,
                 destBag = empties[emptyIdx].bag,
                 destSlot = empties[emptyIdx].slot,
             })

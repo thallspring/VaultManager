@@ -18,7 +18,7 @@ Detailed per-build history and the old audit brief: `docs/DEVLOG.md` (read only 
 * Dev builds: keep `.toc` at the last release, set `VM.BUILD = "x.y.z-dev.N (date)"` in `Core.lua` (shown in header, chat on load, `/vm diag`). Bump N on every pushed change the user should test.
 * **Release** (when the user says "push"/"release"): in `CHANGELOG.md` date `## [x.y.z] - Unreleased`; bump `## Version` in `VaultManager.toc`; fallback `ver = "x.y.z"` in `VM:GetAddonVersion` (Core.lua); `VM.BUILD = nil`; update the release line in this file; run tests; commit "Release vX.Y.Z"; push `develop`; `git push origin HEAD:main`. Then start the next dev build (`VM.BUILD = "x.y.(z+1)-dev.1 (…)"`, new `## [x.y.(z+1)] - Unreleased`), commit "Start x.y.z development", push.
 * **The cloud session cannot push tags** (proxy disconnect). Give the user, as separate bash blocks: `git pull`, `git tag -a vX.Y.Z <sha> -m "Release vX.Y.Z"`, `git push origin vX.Y.Z`. A pushed `v*` tag runs `.github/workflows/release.yml` (BigWigs packager -> CurseForge; release notes = only the matching `## [x.y.z]` section). Check with `git ls-remote --tags origin`. If a version was never tagged, fold its notes into the next release.
-* **Current release: `v1.6.6` (2026-12-10)**, tagged releases `v1.5.0`–`v1.5.2`, `v1.6.1`–`v1.6.5` and `v1.6.6`. `develop` = `2.0.0-dev.13` (1.6.7 was renamed 2.0.0: shared guild prices, Notices).
+* **Current release: `v1.6.6` (2026-12-10)**, tagged releases `v1.5.0`–`v1.5.2`, `v1.6.1`–`v1.6.5` and `v1.6.6`. `develop` = `2.0.0-dev.14` (1.6.7 was renamed 2.0.0: shared guild prices, Notices).
 
 ## 3. Conventions
 * `.lua` files and `CHANGELOG.md` use **CRLF**; edit with a Python load/replace that keeps `\r\n` (assert each old string occurs once). New files: convert to CRLF.
@@ -47,6 +47,7 @@ Detailed per-build history and the old audit brief: `docs/DEVLOG.md` (read only 
 ## 5. Server quirks (must be preserved)
 * Opening the Guild Bank fires no `GUILDBANKFRAME_OPENED`; detection uses `GuildBankFrame` OnShow ("frame-show") plus slot/log events. Bag addons (user runs **EllesmereUI**) hide the default frame right away.
 * Slot/log events can also arrive **away from the bank** (another member using it): they open a quiet session for log scans only; the window auto-opens and the vault contents are scanned only when the bank window was really shown (`Scanner.windowSeen`).
+* Part of a stack cannot leave the Guild Bank ("Cannot deposit, withdraw or combine split stacks"): Withdraw splits into a free slot of the same tab first, then takes that whole stack.
 * The server keeps the bank locked until it confirmed a move (multi-stack withdraw waits and retries). Unknown events throw on `RegisterEvent` -> always `pcall` (`SafeRegister`).
 * Two-word character names (`Mango Tidecaller`); bank logs and `UnitName("player")`/`UnitName("NPC")` often give only the first word. Always resolve through the roster (`CanonicalActor`, `IsSameCharacter`).
 * Newer clients: equip slot `INVTYPE_NON_EQUIP_IGNORE` for items that are not worn (always go through `VM:CleanEquipSlot`); some clients have no global `GetItemInfo`, only `C_Item.GetItemInfo` (file-local wrappers).

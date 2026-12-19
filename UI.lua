@@ -3581,6 +3581,20 @@ function UI:RefreshRequests()
                     if req.deliveryPref == "MAIL" or req.deliveryPref == "TRADE" then
                         metaStr = metaStr .. string.format("  |cff8899aa[%s]|r", req.deliveryPref == "MAIL" and "Mail" or "Trade")
                     end
+                    -- Approved but not (fully) withdrawn: what is in the officer's bags and why the last try failed
+                    if req.status == "APPROVED" and isOff then
+                        local part = tonumber(VM.Fulfillment.partialWithdrawn and VM.Fulfillment.partialWithdrawn[req.id]) or 0
+                        local fail = VM.Fulfillment.withdrawFailures and VM.Fulfillment.withdrawFailures[req.id]
+                        if part > 0 then
+                            metaStr = metaStr .. string.format("  |cffffaa00Withdrawn %d of %d — %d still in the Guild Bank|r",
+                                part, tonumber(req.count) or 1, math.max(0, (tonumber(req.count) or 1) - part))
+                        elseif fail then
+                            metaStr = metaStr .. "  |cffffaa00Not withdrawn yet|r"
+                        end
+                        if fail and fail.reason then
+                            metaStr = metaStr .. "  |cffff5555Last try failed: " .. tostring(fail.reason) .. "|r"
+                        end
+                    end
                     row.meta:SetText(metaStr)
 
                     -- Workflow buttons: only the next step is active; finished steps turn green and dim

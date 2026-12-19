@@ -1911,6 +1911,33 @@ function Fulfillment:RejectRequest(reqID)
 end
 
 -- Mark order as fulfilled -> Record in ledger (unless skipLedger) & release soft-lock
+-- A request whose delivery is already booked in the Ledger (a request charge linked to it) is done,
+-- even when its own status update never arrived (missed while offline, or PC clocks that differ so
+-- the older "open" copy looked newer). Marks it FULFILLED here and tells the guild (officers only).
+function Fulfillment:RepairFinishedRequests()
+    if not VM.db or not VM.db.requests or not VM.Ledger or not VM.Ledger.FindRequestCharge then return 0 end
+    local fixed = 0
+    for id, req in pairs(VM.db.requests) do
+        if type(req) == "table" and not req.isGoldRequest
+            and (req.status == "PENDING" or req.status == "APPROVED" or req.status == "PREPARED") then
+            local charge = VM.Ledger:FindRequestCharge(id)
+            if charge and not charge.deleted and not charge.voided then
+                req.status = "FULFILLED"
+                req.fulfilledBy = VM:NormalizeName(charge.rawSender or charge.officer or "")
+                req.completedAt = tonumber(charge.timestamp) or time()
+                req.completedMethod = (req.completedMethod ~= nil and req.completedMethod ~= "") and req.completedMethod or "BANK"
+                req.updatedAt = math.max(time(), (tonumber(req.updatedAt) or 0) + 1)
+                self.fulfillStarted[id] = nil
+                fixed = fixed + 1
+                VM:LogDebug(string.format("RepairFinishedRequests: %s marked FULFILLED (charge %s)", tostring(id), tostring(charge.id)))
+                if VM:IsOfficer() and VM.Comms then VM.Comms:BroadcastRequest(req) end
+            end
+        end
+    end
+    if fixed > 0 and VM.Minimap and VM.Minimap.UpdateBadge then VM.Minimap:UpdateBadge() end
+    return fixed
+end
+
 function Fulfillment:CompleteRequest(reqID, opts)
     if not VM:IsOfficer() then return end
     local req = VM.db.requests[reqID]

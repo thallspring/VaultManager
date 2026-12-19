@@ -1269,7 +1269,18 @@ function Comms:OnMessageReceived(msg, sender)
             and req.status == "APPROVED" and existing.status == "APPROVED"
             and (req.preparedBy or "") ~= "" and (existing.preparedBy or "") ~= ""
             and req.preparedBy < existing.preparedBy
-        if not existing or req.updatedAt > (existing.updatedAt or 0) or tieWin then
+        -- PC clocks differ between members: a finished request is never reopened by an open copy, and a
+        -- finished copy replaces an open one even if its time looks older
+        local FINISHED = { FULFILLED = true, DELIVERED = true, REJECTED = true, WRITTEN_OFF = true, DELETED = true }
+        local OPEN = { PENDING = true, APPROVED = true, PREPARED = true }
+        local finishesOpen = existing and OPEN[existing.status] and FINISHED[req.status]
+        local reopensFinished = existing and FINISHED[existing.status] and OPEN[req.status]
+        if finishesOpen and req.updatedAt <= (existing.updatedAt or 0) then
+            req.updatedAt = (existing.updatedAt or 0) + 1
+        end
+        if reopensFinished then
+            -- ignore
+        elseif not existing or req.updatedAt > (existing.updatedAt or 0) or tieWin then
             VM.db.requests[req.id] = req
             if VM.Delivery and VM.Delivery.OnRequestUpdated then
                 VM.Delivery:OnRequestUpdated(existing, req)

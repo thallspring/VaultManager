@@ -20,8 +20,9 @@ All notable changes to **Vault Manager** will be documented in this file.
 - An officer who withdraws their own request without enough gold in their bags is no longer asked to pay right away; the chat message says to pay later with *Paid* on the request.
 
 ### Fixed
+- A request could stay "Pending" on one computer although it was already withdrawn and paid, when that computer missed the update or members' PC clocks differ. A request whose delivery is in the Ledger is now closed automatically, and an older "open" copy of a request can no longer reopen a finished one.
 - Member payments an officer received in a trade could stay listed as "held, not deposited" after the officer put the gold in the Guild Bank. The trade often gives only the first word of the officer's name and the bank log the full name; both now count as the same officer, so the deposit settles the held gold.
-- The "Vault scanned … ago" line at the top of the window could show a wrong age (it compared the server's time with your PC clock) and spilled over several lines. It now uses the server clock, shows days for old scans ("6d 14h") on one short line, and tells who scanned and who passed it on when you hover over it.
+- The "Vault scanned … ago" line at the top of the window could show a wrong age (it compared the server's time with your PC clock) and spilled over several lines. It now uses the server clock, shows days for old scans ("6d 14h ago") on one short line, and tells who scanned and who passed it on when you hover over it.
 - Vault Manager's confirmation windows could cause "blocked" errors in the game's own popups afterwards (for example after paying for your own request). They now hand their data to the game the intended way.
 
 ## [1.6.6] - 2026-12-10

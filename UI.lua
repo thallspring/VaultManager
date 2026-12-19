@@ -6456,7 +6456,7 @@ function UI:RefreshAll()
             if diff > 86400 then colorTag = "|cffff5555"
             elseif diff > 21600 then colorTag = "|cffffcc33" end
 
-            mainFrame.scanInfo:SetText(string.format("Scanned %s ago", colorTag .. timeAgo .. "|r"))
+            mainFrame.scanInfo:SetText(string.format("%s ago", colorTag .. timeAgo .. "|r"))
             mainFrame.scanInfoTip = string.format("Vault contents scanned %s ago by %s%s\nAny member who opens the Guild Bank updates it.", timeAgo, scanBy, syncNote)
         else
             mainFrame.scanInfo:SetText("Vault not yet scanned")

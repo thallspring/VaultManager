@@ -263,6 +263,11 @@ end
 
 -- New tasks since the last check (the first check of a session counts all): pop up once
 function N:CheckTasks()
+    -- Requests already delivered according to the Ledger are closed first (no stale tasks)
+    if VM.Fulfillment and VM.Fulfillment.RepairFinishedRequests then
+        local ok, n = pcall(VM.Fulfillment.RepairFinishedRequests, VM.Fulfillment)
+        if ok and (n or 0) > 0 and VM.UI and VM.UI.RefreshAllTabs then pcall(VM.UI.RefreshAllTabs, VM.UI) end
+    end
     self:InvalidateTasks()
     self:CheckBankTabs()
     local t = self:GetTasks()

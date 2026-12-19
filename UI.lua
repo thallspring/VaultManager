@@ -2187,6 +2187,19 @@ function UI:CreateMainFrame()
     mainFrame.scanInfo:SetPoint("LEFT", mainFrame.scanStatusBtn, "RIGHT", 12, 0)
     mainFrame.scanInfo:SetJustifyH("RIGHT")
     mainFrame.scanInfo:SetTextColor(0.65, 0.70, 0.78)
+    -- One short line; who scanned it and who passed it on are in the tooltip
+    if mainFrame.scanInfo.SetWordWrap then mainFrame.scanInfo:SetWordWrap(false) end
+    if mainFrame.scanInfo.SetMaxLines then mainFrame.scanInfo:SetMaxLines(1) end
+    local scanHover = CreateFrame("Frame", nil, headerBar)
+    scanHover:SetAllPoints(mainFrame.scanInfo)
+    scanHover:EnableMouse(true)
+    scanHover:SetScript("OnEnter", function(selfF)
+        if not mainFrame.scanInfoTip then return end
+        GameTooltip:SetOwner(selfF, "ANCHOR_BOTTOM")
+        GameTooltip:SetText(mainFrame.scanInfoTip, 1, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    scanHover:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     local tabNames = { "Vault & Requests", "Requests", "Ledger", "Ranking", "Roster & Mains", "Settings", "Guild Needs" }
     -- Panel index -> position in the nav bar (Guild Needs sits next to Requests)
@@ -6431,22 +6444,23 @@ function UI:RefreshAll()
         local inv = VM.db and VM.db.inventory
         local lastScan = inv and inv.lastScan or 0
         if lastScan > 0 then
-            local diff = math.max(0, time() - lastScan)
-            local hours = math.floor(diff / 3600)
-            local mins = math.floor((diff % 3600) / 60)
-            local timeAgo = hours > 0 and string.format("%dh %dm", hours, mins) or string.format("%dm", mins)
+            -- Scan times are stored in server time: compare with server time, not the PC clock
+            local diff = math.max(0, VM:ServerNow() - lastScan)
+            local timeAgo = VM:FormatAgo(diff)
             local scanBy = inv.lastScanBy or inv.scannedBy or "?"
             local syncedFrom = inv.lastSyncedFrom
             local syncNote = (syncedFrom and syncedFrom ~= "" and syncedFrom ~= VM:GetPlayerName() and syncedFrom ~= scanBy)
-                and string.format(" (synced via %s)", syncedFrom) or ""
+                and string.format("\nPassed on by %s.", syncedFrom) or ""
 
             local colorTag = "|cff44dd77"
             if diff > 86400 then colorTag = "|cffff5555"
             elseif diff > 21600 then colorTag = "|cffffcc33" end
 
-            mainFrame.scanInfo:SetText(string.format("Vault scanned %s ago by %s%s", colorTag .. timeAgo .. "|r", scanBy, syncNote))
+            mainFrame.scanInfo:SetText(string.format("Scanned %s ago", colorTag .. timeAgo .. "|r"))
+            mainFrame.scanInfoTip = string.format("Vault contents scanned %s ago by %s%s\nAny member who opens the Guild Bank updates it.", timeAgo, scanBy, syncNote)
         else
             mainFrame.scanInfo:SetText("Vault not yet scanned")
+            mainFrame.scanInfoTip = "Nobody has scanned the Guild Bank yet. Open it once to share its contents."
         end
     end
 

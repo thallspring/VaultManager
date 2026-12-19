@@ -4,8 +4,8 @@ Updated 2026-12-17. Read this together with `CLAUDE.md` (how we work) and `DECIS
 
 ## Versions
 * **Released:** `v1.6.6` (2026-12-10, tagged, on CurseForge). `main` = 1.6.6.
-* **`develop`:** `2.0.0-dev.6`. `.toc` stays at 1.6.6 until release. CHANGELOG section `## [2.0.0] - Unreleased` is up to date.
-* 2.0.0 contains: shared guild AH prices (dev.1), the Notices window (dev.2), popups only in rest areas plus the popups/indicator setting (dev.3), the window split into For you / Officer to-do / News with an officer popup setting (dev.4), task checks on changes instead of a short timer and withdrawals that wait for the bank log (dev.5), member price per item set by officers (dev.6), the popup taint fix and "no pay popup without gold" (from 1.6.7-dev.2).
+* **`develop`:** `2.0.0-dev.7`. `.toc` stays at 1.6.6 until release. CHANGELOG section `## [2.0.0] - Unreleased` is up to date.
+* 2.0.0 contains: shared guild AH prices (dev.1), the Notices window (dev.2), popups only in rest areas plus the popups/indicator setting (dev.3), the window split into For you / Officer to-do / News with an officer popup setting (dev.4), task checks on changes instead of a short timer and withdrawals that wait for the bank log (dev.5), member price per item set by officers (dev.6), header scan age on the server clock in one line (dev.7), the popup taint fix and "no pay popup without gold" (from 1.6.7-dev.2).
 * **Release 2.0.0 only after the user has tested it in game and asks for it.**
 
 ## Waiting for the user's in-game test (planned for Sunday)
@@ -20,6 +20,7 @@ Everything below passes `sh tests/run_all.sh` but has not been seen in game.
 7. Older, still untested: 1.6.5 chat notice for an incomplete scan (now a Notice); 1.6.4 entry counts / incomplete vault copies, late-loaded log names, merge of double bookings, TRANSFER twins; 1.6.3 partial-vault protection; 1.6.2 window-only vault scans and held-deposit transfers.
 
 ## Open issues
+* **Header scan age looked wrong** ("158h 53m ago by Mango", wrapped over 6 lines). Fixed in dev.7 (server clock, days, one line, tooltip). Waiting for the user: the new header text and the `/vm diag` lines "Vault scanned" and "Clock: server minus PC (s)". A large clock difference confirms the cause; a small one means the vault was really not scanned with the bank window open for that long (then: who opened the bank recently?).
 * **Mango: 10g "held member payments"** after Mango deposited 5g (expected 5g). Possible causes: 15g received in total; the 5g booked as Mango's own donation instead of a TRANSFER; or the deposit came before the payment reached Mango's addon. **Waiting for the user:** does the 5g deposit show `[TRANSFER]` in the Ledger, and which `[PAYMENT]` entries (count, amounts) were received by Mango? Also a `/reload` + new `/vm diag` from Mango (the held-deposit check runs 20 s after login).
 * **Mixed versions:** officers on versions before 1.6 book Guild Needs payouts as a guild expense; officers should update.
 

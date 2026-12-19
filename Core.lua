@@ -9,7 +9,7 @@ _G.VaultManager = VM
 VM.PREFIX = "VMGR_V1"
 VM.VERSION = 9
 -- Development build marker: set to e.g. "1.6.0-dev.1 (date)" while testing, nil for releases
-VM.BUILD = "2.0.0-dev.6 (2026-12-18)"
+VM.BUILD = "2.0.0-dev.7 (2026-12-19)"
 VM.OFFICER_MAX_RANK_INDEX = 1
 -- Admin ranks (by index, never by name): 0 = Guild Master, 1 = the guild's built-in officer rank.
 -- Only admin ranks may change Vault Manager configuration (officer ranks, tab rules, guild reset).
@@ -1341,6 +1341,22 @@ function VM:CalculateMemberTotalPrice(unitAHPrice, count, rule)
     end
 end
 
+-- Current server time (what scan times and synced timestamps are stored in)
+function VM:ServerNow()
+    return (GetServerTime and GetServerTime()) or time()
+end
+
+-- "12m", "3h 12m", "6d 14h"
+function VM:FormatAgo(seconds)
+    local s = math.max(0, math.floor(tonumber(seconds) or 0))
+    local days = math.floor(s / 86400)
+    local hours = math.floor((s % 86400) / 3600)
+    local mins = math.floor((s % 3600) / 60)
+    if days > 0 then return string.format("%dd %dh", days, hours) end
+    if hours > 0 then return string.format("%dh %dm", hours, mins) end
+    return string.format("%dm", mins)
+end
+
 function VM:FormatMoney(copper)
     if not copper then return "|cff777777N/A|r" end
     if copper == 0 then return "|cffaaaaaa0g|r" end
@@ -2208,6 +2224,10 @@ SlashCmdList["VAULTMANAGER"] = function(msg)
         p("Bank open reason", S and S.bankOpenReason)
         p("Last bank activity (s ago)", S and S.lastBankActivityAt and string.format("%.1f", GetTime() - S.lastBankActivityAt) or "never")
         p("Scan state", S and S.scanState)
+        local inv = VM.db and VM.db.inventory
+        p("Vault scanned", (inv and (inv.lastScan or 0) > 0) and string.format("%s ago by %s%s", VM:FormatAgo(VM:ServerNow() - inv.lastScan),
+            tostring(inv.lastScanBy or inv.scannedBy or "?"), (inv.lastSyncedFrom and inv.lastSyncedFrom ~= "") and (" via " .. inv.lastSyncedFrom) or "") or "never")
+        p("Clock: server minus PC (s)", GetServerTime and tostring(GetServerTime() - time()) or "n/a")
         p("Withdrawing", VM.Fulfillment and VM.Fulfillment.isWithdrawing)
         p("Officer / Admin / GM", tostring(VM:IsOfficer()) .. " / " .. tostring(VM:IsAdmin()) .. " / " .. tostring(VM:IsGuildMaster()))
         local approver = VM.Comms and VM.Comms.GetEpochApprover and VM.Comms:GetEpochApprover()

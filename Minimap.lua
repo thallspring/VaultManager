@@ -426,10 +426,7 @@ function MM:Create()
             local inv = VM.db and VM.db.inventory
             local lastScan = inv and inv.lastScan or 0
             if lastScan > 0 then
-                local diff = math.max(0, time() - lastScan)
-                local hours = math.floor(diff / 3600)
-                local mins = math.floor((diff % 3600) / 60)
-                local timeAgo = hours > 0 and string.format("%dh %dm", hours, mins) or string.format("%dm", mins)
+                local timeAgo = VM:FormatAgo(VM:ServerNow() - lastScan)
                 local scanBy = inv.lastScanBy or inv.scannedBy or "?"
                 GameTooltip:AddLine(string.format("Last scan: |cffffffff%s ago|r by %s", timeAgo, scanBy), 0.7, 0.7, 0.7)
             else

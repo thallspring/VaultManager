@@ -18,13 +18,14 @@ Detailed per-build history and the old audit brief: `docs/DEVLOG.md` (read only 
 * Dev builds: keep `.toc` at the last release, set `VM.BUILD = "x.y.z-dev.N (date)"` in `Core.lua` (shown in header, chat on load, `/vm diag`). Bump N on every pushed change the user should test.
 * **Release** (when the user says "push"/"release"): in `CHANGELOG.md` date `## [x.y.z] - Unreleased`; bump `## Version` in `VaultManager.toc`; fallback `ver = "x.y.z"` in `VM:GetAddonVersion` (Core.lua); `VM.BUILD = nil`; update the release line in this file; run tests; commit "Release vX.Y.Z"; push `develop`; `git push origin HEAD:main`. Then start the next dev build (`VM.BUILD = "x.y.(z+1)-dev.1 (…)"`, new `## [x.y.(z+1)] - Unreleased`), commit "Start x.y.z development", push.
 * **The cloud session cannot push tags** (proxy disconnect). Give the user, as separate bash blocks: `git pull`, `git tag -a vX.Y.Z <sha> -m "Release vX.Y.Z"`, `git push origin vX.Y.Z`. A pushed `v*` tag runs `.github/workflows/release.yml` (BigWigs packager -> CurseForge; release notes = only the matching `## [x.y.z]` section). Check with `git ls-remote --tags origin`. If a version was never tagged, fold its notes into the next release.
-* **Current release: `v1.6.6` (2026-12-10)**, tagged releases `v1.5.0`–`v1.5.2`, `v1.6.1`–`v1.6.5` and `v1.6.6`. `develop` = `2.0.0-dev.6` (1.6.7 was renamed 2.0.0: shared guild prices, Notices).
+* **Current release: `v1.6.6` (2026-12-10)**, tagged releases `v1.5.0`–`v1.5.2`, `v1.6.1`–`v1.6.5` and `v1.6.6`. `develop` = `2.0.0-dev.7` (1.6.7 was renamed 2.0.0: shared guild prices, Notices).
 
 ## 3. Conventions
 * `.lua` files and `CHANGELOG.md` use **CRLF**; edit with a Python load/replace that keeps `\r\n` (assert each old string occurs once). New files: convert to CRLF.
 * CHANGELOG is user-facing only (no file/function names): `### Added / Changed / Fixed / Removed`.
 * Commit messages end with the attribution lines from the system reminder; no model names in commits or code.
 * Tests: `sh tests/run_all.sh` (Lua 5.1 + `tests/wowmock.lua`, scenarios print `OK`/`FAIL`). Add or extend a scenario for every fix. Mock quirks: unknown frame fields return a stub table (compare flags with `== true`/`tonumber`), `print` goes to `M.prints`, sent addon messages to `M.sent` (queued; `M.advance(n)` first), `GuildBankFrame` starts shown.
+* Times: scan and sync timestamps are server time; compare with `VM:ServerNow()` (not `time()`), format ages with `VM:FormatAgo()`.
 * Lua pitfalls seen here: `x and f()` keeps only one return value; `gsub` returns two values (wrap in parentheses before `tonumber`); check new globals with `luac5.1 -l -p file | grep SETGLOBAL`.
 * Sync messages must fit **255 bytes including the guild name**; shorten optional text, never drop required fields.
 

@@ -53,3 +53,28 @@ VM.db.ledger["PAY_ZZZ"] = { id = "PAY_ZZZ", type = "IN", source = "PAYMENT", ful
 VM.Ledger:ResolveRequestDuplicates("RQX")
 check("payment of another amount kept", not VM.db.ledger["PAY_ZZZ"].deleted)
 M.dumpErrors("final")
+
+VM.db.ledger["PAY_ZZZ"] = nil
+-- Own request paid earlier with a larger deposit (16g at the old price), marked Paid now for 9g
+VM.db.requests["RQY"] = { id = "RQY", status = "PENDING", requester = me, itemID = 13494, itemName = "Recipe", count = 1, tab = 1,
+    priceMode = "PERCENT", pricePercent = 50, priceAtRequest = 180000, quotedTotalPrice = 90000, createdAt = now - 6 * 86400, updatedAt = now - 6 * 86400 }
+VM.db.ledger["DEP2"] = { id = "DEP2", type = "IN", source = "BANK_MONEY_LOG", player = me, rawSender = me, itemID = 0, itemLink = "GOLD", itemName = "Gold Deposit",
+    count = 1, unitPriceAtTime = 160000, timestamp = now - 5 * 86400, updatedAt = now - 5 * 86400 }
+VM.Ledger:InvalidateRequestIndex()
+VM.Fulfillment:ApproveRequest("RQY")
+VM.Fulfillment:CompleteManually("RQY", true)
+check("larger earlier deposit: 9g of it becomes the transfer", VM.db.ledger["DEP2"].source == "TRANSFER" and VM.db.ledger["DEP2"].chargedTotalPrice == 90000)
+check("nothing held after the larger deposit", (VM.Ledger:GetHeldCash(me) or 0) == 0)
+
+-- Already marked Paid with an older build (payment held, deposit untouched): the reconcile pass fixes it
+VM.db.requests["RQZ"] = { id = "RQZ", status = "FULFILLED", requester = me, itemID = 13494, itemName = "Recipe", count = 1, tab = 1, completedMethod = "MANUAL",
+    quotedTotalPrice = 90000, createdAt = now - 4 * 86400, updatedAt = now, completedAt = now }
+VM.db.ledger["DEP3"] = { id = "DEP3", type = "IN", source = "BANK_MONEY_LOG", player = me, rawSender = me, itemID = 0, itemLink = "GOLD", itemName = "Gold Deposit",
+    count = 1, unitPriceAtTime = 160000, timestamp = now - 3 * 86400, updatedAt = now - 3 * 86400 }
+VM.db.ledger["PAYZ"] = { id = "PAYZ", type = "IN", source = "PAYMENT", fulfillmentId = "RQZ", player = me, rawSender = me, itemID = 0, itemLink = "GOLD",
+    count = 1, unitPriceAtTime = 90000, officer = me, timestamp = now, updatedAt = now }
+VM.Ledger:InvalidateRequestIndex()
+check("payment held before the reconcile", (VM.Ledger:GetHeldCash(me) or 0) == 90000)
+VM.Ledger:ReconcileHeldDeposits()
+check("reconcile uses the deposit made after the own request", VM.db.ledger["DEP3"].source == "TRANSFER" and (VM.Ledger:GetHeldCash(me) or 0) == 0)
+M.dumpErrors("final2")

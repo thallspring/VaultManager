@@ -805,15 +805,24 @@ end
 -- plus officer donation) and no longer shows as held.
 function Ledger:ReconcileHeldDeposits()
     if not VM:IsOfficer() or not VM.db or not VM.db.ledger then return 0 end
-    local holders = self:GetPaymentCustody()
+    local holders, byRequest = self:GetPaymentCustody()
     local changed = 0
     for who, h in pairs(holders) do
         local held = tonumber(h.held) or 0
         if held > 0 then
+            -- An officer's own request paid straight into the bank earlier (often on another PC) and marked
+            -- Paid later: deposits since that request was made count too
+            local since = tonumber(h.oldestAt) or 0
+            for reqID, r in pairs(byRequest or {}) do
+                local req = VM.db.requests and VM.db.requests[reqID]
+                if req and (r.held or 0) > 0 and r.holder == who and VM:IsSameCharacter(req.requester, who) then
+                    since = math.min(since, tonumber(req.createdAt) or since)
+                end
+            end
             local cands = {}
             for _, tx in pairs(VM.db.ledger) do
                 if tx.source == "BANK_MONEY_LOG" and VM:NormalizeAction(tx.type) == "IN" and not tx.deleted and not tx.voided
-                    and (tonumber(tx.timestamp) or 0) >= (tonumber(h.oldestAt) or 0) - 60
+                    and (tonumber(tx.timestamp) or 0) >= since - 60
                     and VM:IsSameCharacter(tx.rawSender or tx.player, who) then
                     table.insert(cands, tx)
                 end
@@ -844,17 +853,21 @@ function Ledger:ReconcileHeldDeposits()
 end
 
 -- An officer marks their own request Paid after paying it straight into the Guild Bank (often on another PC):
--- their gold deposit of exactly that amount since the request was made becomes the transfer of that payment.
+-- their gold deposit since the request was made becomes the transfer of that payment (exact amount first,
+-- else the smallest larger deposit; the rest of a larger deposit stays their donation).
 function Ledger:BookOwnDepositAsTransfer(who, amount, since)
     amount = math.floor(tonumber(amount) or 0)
     if amount <= 0 or not VM.db or not VM.db.ledger then return nil end
-    local best
+    local best, bestAmt
     for _, tx in pairs(VM.db.ledger) do
+        local dep = (tonumber(tx.unitPriceAtTime) or 0) * (tonumber(tx.count) or 1)
         if tx.source == "BANK_MONEY_LOG" and VM:NormalizeAction(tx.type) == "IN" and not tx.deleted and not tx.voided and not tx.dupOf
-            and (tonumber(tx.unitPriceAtTime) or 0) * (tonumber(tx.count) or 1) == amount
+            and dep >= amount
             and (tonumber(tx.timestamp) or 0) >= (tonumber(since) or 0) - 60
             and VM:IsSameCharacter(tx.rawSender or tx.player, who) then
-            if not best or (tx.timestamp or 0) > (best.timestamp or 0) then best = tx end
+            if not best or dep < bestAmt or (dep == bestAmt and (tx.timestamp or 0) > (best.timestamp or 0)) then
+                best, bestAmt = tx, dep
+            end
         end
     end
     if not best then return nil end

@@ -800,8 +800,47 @@ end
 
 -- Outstanding member payment for a delivered item request.
 -- ignoreStatus: compute what is due right now (used while recording the delivery payment).
+-- Copies of one delivery: the same request handled on two PCs whose updates never met can end up as two
+-- finished requests (same requester, item and count), one with the Ledger charge and one without it but
+-- paid. The copy without a charge owes nothing; its payments count for the copy with the charge.
+-- Rebuilt at most once per frame.
+local twinIndex, twinIndexAt = nil, nil
+local function TwinKey(req)
+    return string.format("%s|%s|%d", VM:CanonicalActor(req.requester or ""),
+        tostring(VM:NormalizeItemKey(req.itemID, req.itemLink, req.itemName)), tonumber(req.count) or 1)
+end
+local function GetTwinIndex()
+    local now = (GetTime and GetTime()) or 0
+    if twinIndex and twinIndexAt == now then return twinIndex end
+    local idx = VM.Ledger and VM.Ledger.GetRequestIndex and VM.Ledger:GetRequestIndex()
+    local groups = {}
+    for id, r in pairs(VM.db and VM.db.requests or {}) do
+        if type(r) == "table" and r.status == "FULFILLED" and not r.isGoldRequest then
+            local k = TwinKey(r)
+            groups[k] = groups[k] or { charged = {}, uncharged = {} }
+            if idx and idx.active[id] then table.insert(groups[k].charged, id)
+            elseif not (idx and idx.cancelled[id]) then table.insert(groups[k].uncharged, id) end
+        end
+    end
+    local covered, extra = {}, {}
+    for _, g in pairs(groups) do
+        if #g.charged > 0 and #g.uncharged > 0 then
+            table.sort(g.charged)
+            local target = g.charged[1]
+            for _, uid in ipairs(g.uncharged) do
+                covered[uid] = target
+                extra[target] = (extra[target] or 0) + ((idx and idx.settled[uid]) or 0)
+            end
+        end
+    end
+    twinIndex, twinIndexAt = { covered = covered, extra = extra }, now
+    return twinIndex
+end
+
 function Fulfillment:GetOwedAmount(req, ignoreStatus)
     if not req or req.isGoldRequest then return 0 end
+    local twins = GetTwinIndex()
+    if twins.covered[req.id] then return 0 end
     if not ignoreStatus then
         if req.status ~= "FULFILLED" then return 0 end
         local m = req.completedMethod
@@ -820,6 +859,7 @@ function Fulfillment:GetOwedAmount(req, ignoreStatus)
     -- Item returned and the sale cancelled (Refund): nothing is owed any more
     if VM.Ledger and VM.Ledger.IsSaleCancelled and VM.Ledger:IsSaleCancelled(req.id) then return 0 end
     local settled = (VM.Ledger and VM.Ledger.GetSettledForRequest) and VM.Ledger:GetSettledForRequest(req.id) or 0
+    settled = settled + (twins.extra[req.id] or 0)
     return math.max(0, expected - settled)
 end
 

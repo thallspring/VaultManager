@@ -78,3 +78,17 @@ check("payment held before the reconcile", (VM.Ledger:GetHeldCash(me) or 0) == 9
 VM.Ledger:ReconcileHeldDeposits()
 check("reconcile uses the deposit made after the own request", VM.db.ledger["DEP3"].source == "TRANSFER" and (VM.Ledger:GetHeldCash(me) or 0) == 0)
 M.dumpErrors("final2")
+
+-- Two finished copies of one delivery: one paid without a charge (16g, old price), one with the charge (9g)
+VM.db.requests["TW1"] = { id = "TW1", status = "FULFILLED", requester = me, itemID = 13495, itemName = "Recipe B", count = 1, tab = 1, completedMethod = "BANK",
+    priceMode = "PERCENT", quotedTotalPrice = 160000, createdAt = now - 8 * 86400, updatedAt = now, completedAt = now - 5 * 86400 }
+VM.db.ledger["PAYTW1"] = { id = "PAYTW1", type = "IN", source = "PAYMENT", fulfillmentId = "TW1", player = me, rawSender = me, itemID = 0, itemLink = "GOLD",
+    count = 1, unitPriceAtTime = 160000, officer = me, timestamp = now, updatedAt = now }
+VM.db.requests["TW2"] = { id = "TW2", status = "FULFILLED", requester = me, itemID = 13495, itemName = "Recipe B", count = 1, tab = 1, completedMethod = "MANUAL",
+    priceMode = "PERCENT", quotedTotalPrice = 90000, createdAt = now - 8 * 86400, updatedAt = now, completedAt = now }
+VM.db.ledger["OUTTW2"] = { id = "OUTTW2", type = "OUT", source = "REQUEST", fulfillmentId = "TW2", player = me, rawSender = me, itemID = 13495, count = 1,
+    unitPriceAtTime = 180000, chargedTotalPrice = 90000, timestamp = now, updatedAt = now }
+VM.Ledger:InvalidateRequestIndex(); M.advance(1)
+check("charged copy is paid by the payment of the uncharged copy", VM.Fulfillment:GetOwedAmount(VM.db.requests.TW2) == 0)
+check("uncharged copy owes nothing", VM.Fulfillment:GetOwedAmount(VM.db.requests.TW1) == 0)
+M.dumpErrors("twins")

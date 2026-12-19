@@ -2304,7 +2304,7 @@ function Fulfillment:PopulateMail(req)
 
     if SendMailNameEditBox then
         local recipName = VM.Delivery and VM.Delivery:BeginMailRecipient(req.requester) or req.requester
-        SendMailNameEditBox:SetText(recipName or "")
+        if VM.Delivery then VM.Delivery:SetMailRecipientText(recipName or "") else SendMailNameEditBox:SetText(recipName or "") end
     end
 
     if req.isGoldRequest then
@@ -2421,7 +2421,8 @@ function Fulfillment:PopulateMailFor(requester)
     end
 
     local recipName = VM.Delivery and VM.Delivery:BeginMailRecipient(items[1].requester) or items[1].requester
-    if SendMailNameEditBox then SendMailNameEditBox:SetText(recipName or "") end
+    if VM.Delivery then VM.Delivery:SetMailRecipientText(recipName or "")
+    elseif SendMailNameEditBox then SendMailNameEditBox:SetText(recipName or "") end
     if SendMailSubjectEditBox then
         local subj = (#items == 1)
             and string.format("Guild Bank: %dx %s", items[1].count or 1, CleanItemDisplay(items[1].itemName or items[1].itemLink))

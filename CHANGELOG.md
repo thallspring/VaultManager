@@ -20,6 +20,7 @@ All notable changes to **Vault Manager** will be documented in this file.
 - An officer who withdraws their own request without enough gold in their bags is no longer asked to pay right away; the chat message says to pay later with *Paid* on the request.
 
 ### Fixed
+- Fill Mail could put only the first name of a two-word character name in the recipient box. The box now takes the whole name; if it still cuts the name, or the guild roster only knows the first name, a chat line says so.
 - Withdrawing part of a stack failed with "Cannot deposit, withdraw or combine split stacks". Vault Manager now splits the stack inside the Guild Bank first (it needs one free slot in that tab) and then withdraws the new stack. A request that is approved but not (fully) withdrawn shows how much is still in the Guild Bank and why the last try failed.
 - Officers can now click *Complete* on an approved request that was already delivered without *Withdraw* in Vault Manager (taken out by hand, or handled on another computer whose update never arrived). It asks whether it was paid. For your own request paid straight into the Guild Bank, that deposit counts as the payment, also when you deposited more than the request costs (the rest counts as your donation). If the original entries from the other computer arrive later, they are not counted twice.
 - A computer that was offline now asks the guild about requests it still shows as open; an officer who has the finished request sends it with its Ledger entries, so the request and its payment catch up.

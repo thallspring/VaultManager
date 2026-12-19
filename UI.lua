@@ -6005,7 +6005,11 @@ function UI:ShowMailFulfillmentPanel(orders)
             row.nameBtn:SetPoint("RIGHT", -4, 0)
             row.nameBtn:SetScript("OnClick", function()
                 if VM.Delivery and not VM.Delivery:SwapMailRecipient() then
-                    VM:Print("Fill the mail first; then this switches between full name and first name.")
+                    if VM.Delivery.mailFill then
+                        VM:Print("|cffffaa00No other name to switch to: the guild roster has only this name for the member.|r")
+                    else
+                        VM:Print("Fill the mail first; then this switches between full name and first name.")
+                    end
                 end
             end)
             row.nameBtn:HookScript("OnEnter", function(selfBtn)

@@ -78,10 +78,33 @@ function D:RememberNameFormat(name, usedVariant)
     VM.db.nameFormat[full] = (usedVariant and usedVariant:lower() == full:lower()) and "full" or "first"
 end
 
+-- Writes the recipient into the Send Mail box. Some clients cap the box at 12 letters (one-word names):
+-- lift the cap for two-word names and report when the box still did not take the whole name.
+function D:SetMailRecipientText(name)
+    local box = SendMailNameEditBox
+    if not box or not name then return end
+    if box.GetMaxLetters and box.SetMaxLetters then
+        local maxL = tonumber(box:GetMaxLetters()) or 0
+        if maxL > 0 and maxL < #name then box:SetMaxLetters(64) end
+    end
+    box:SetText(name)
+    local got = box.GetText and box:GetText()
+    if type(got) == "string" and got ~= name then
+        VM:Print(string.format("|cffffaa00The mail window shows '%s' instead of '%s'. Type the rest of the name yourself before Send.|r", got, name))
+        VM:LogDebug(string.format("Mail recipient: set '%s', box has '%s' (max letters %s)", name, got,
+            tostring(box.GetMaxLetters and box:GetMaxLetters())))
+    end
+end
+
 -- Mail recipient: start with the preferred variant; switched automatically if the server rejects it
 function D:BeginMailRecipient(requester)
     local variants = self:GetNameVariants(requester)
     self.mailFill = { requester = requester, variants = variants, idx = 1, at = time() }
+    VM:LogDebug(string.format("Mail recipient for '%s': %s", tostring(requester), table.concat(variants, " / ")))
+    if #variants < 2 and not tostring(variants[1] or requester):find("%s") then
+        VM:Print(string.format("|cffffaa00Only the first name '%s' is known: no two-word name for it in the guild roster. Type the full name yourself if the mail needs it.|r",
+            tostring(variants[1] or requester)))
+    end
     return variants[1] or requester
 end
 
@@ -96,7 +119,7 @@ function D:SwapMailRecipient(silent)
     m.idx = (m.idx % #m.variants) + 1
     m.at = time()
     local name = m.variants[m.idx]
-    if SendMailNameEditBox then SendMailNameEditBox:SetText(name) end
+    self:SetMailRecipientText(name)
     if not silent then
         VM:Print(string.format("|cffffaa00Mail recipient changed to '%s'. Check the name and click Send.|r", name))
     end

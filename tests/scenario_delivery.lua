@@ -227,4 +227,24 @@ VM.Ledger:RecordTransferDeposit("Mango Tidecaller", 50000, 50000, time() + 5)
 holders, byReq = VM.Ledger:GetPaymentCustody()
 check("deposit settles held payment", holders["Mango Tidecaller"] == nil and byReq.C19.held == 0)
 VM.UI:RefreshAll(); M.advance(1)
+
+-- Mail box capped at 12 letters (one-word names): the cap is lifted for a two-word name
+do
+    local box = SendMailNameEditBox
+    box.__max = 12
+    box.SetMaxLetters = function(self, n) self.__max = n end
+    box.GetMaxLetters = function(self) return self.__max end
+    local oldSet = box.SetText
+    box.SetText = function(self, t) if self.__max and self.__max > 0 then t = t:sub(1, self.__max) end oldSet(self, t) end
+    VM.Delivery:SetMailRecipientText("Mango Tidecaller")
+    check("capped mail box takes the full two-word name", box:GetText() == "Mango Tidecaller")
+    box.SetMaxLetters = function() end
+    box.__max = 12
+    M.prints = {}
+    VM.Delivery:SetMailRecipientText("Mango Tidecaller")
+    local warned = false
+    for _, p in ipairs(M.prints) do if tostring(p):find("instead of", 1, true) then warned = true end end
+    check("officer warned when the box cuts the name", warned)
+    box.SetText = oldSet; box.__max = nil
+end
 M.dumpErrors("custody")

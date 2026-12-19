@@ -659,21 +659,56 @@ end
 -- Where member payments are now: each officer holds what was paid to them until they deposit it.
 -- Deposits (TRANSFER) settle the holder's oldest payments first.
 -- Returns holders[canonicalName] = { name, held, oldestAt } and byRequest[reqID] = { paid, held, holder }
+-- Officer names in payments (often only the first word, from the trade window) and in bank log
+-- deposits (full name) must count as the same holder: a first-word name that matches exactly one
+-- full name among the holders is merged into it
+local function HolderAliases(names)
+    local alias = {}
+    for n in pairs(names) do
+        if not n:find("%s") then
+            local match, count = nil, 0
+            local prefix = n:lower() .. " "
+            for m in pairs(names) do
+                if m:lower():sub(1, #prefix) == prefix then match, count = m, count + 1 end
+            end
+            if count == 1 then alias[n] = match end
+        end
+    end
+    return alias
+end
+
 function Ledger:GetPaymentCustody()
     local holders, byRequest = {}, {}
     if not VM.db or not VM.db.ledger then return holders, byRequest end
     local payments, transferred, refunds = {}, {}, {}
+    local names, alias = {}, {}
+    for _, tx in pairs(VM.db.ledger) do
+        if tx and not tx.deleted and not tx.voided then
+            if tx.source == "PAYMENT" and tx.officer and tx.officer ~= "" then
+                names[VM:CanonicalActor(tx.officer)] = true
+            elseif tx.source == "TRANSFER" then
+                names[VM:CanonicalActor(tx.rawSender or tx.player)] = true
+            elseif tx.source == "REFUND" and tx.officer and tx.officer ~= "" then
+                names[VM:CanonicalActor(tx.officer)] = true
+            end
+        end
+    end
+    alias = HolderAliases(names)
+    local function Holder(name)
+        local c = VM:CanonicalActor(name)
+        return alias[c] or c
+    end
     for _, tx in pairs(VM.db.ledger) do
         if tx and not tx.deleted and not tx.voided then
             if tx.source == "PAYMENT" and tx.officer and tx.officer ~= "" then
                 payments[#payments + 1] = tx
             elseif tx.source == "TRANSFER" then
-                local who = VM:CanonicalActor(tx.rawSender or tx.player)
+                local who = Holder(tx.rawSender or tx.player)
                 local full = (tx.unitPriceAtTime or 0) * (tx.count or 1)
                 transferred[who] = (transferred[who] or 0) + (tonumber(tx.chargedTotalPrice) or full)
             elseif tx.source == "REFUND" and tx.officer and tx.officer ~= "" then
                 -- A refund is paid out of what the refunding officer holds
-                local who = VM:CanonicalActor(tx.officer)
+                local who = Holder(tx.officer)
                 local amount = (tx.unitPriceAtTime or 0) * (tx.count or 1)
                 transferred[who] = (transferred[who] or 0) + amount
                 if tx.fulfillmentId then
@@ -687,7 +722,7 @@ function Ledger:GetPaymentCustody()
         return tostring(a.id) < tostring(b.id)
     end)
     for _, tx in ipairs(payments) do
-        local who = VM:CanonicalActor(tx.officer)
+        local who = Holder(tx.officer)
         local amount = (tx.unitPriceAtTime or 0) * (tx.count or 1)
         local covered = math.min(amount, transferred[who] or 0)
         transferred[who] = (transferred[who] or 0) - covered
@@ -730,7 +765,7 @@ function Ledger:ReconcileHeldDeposits()
             for _, tx in pairs(VM.db.ledger) do
                 if tx.source == "BANK_MONEY_LOG" and VM:NormalizeAction(tx.type) == "IN" and not tx.deleted and not tx.voided
                     and (tonumber(tx.timestamp) or 0) >= (tonumber(h.oldestAt) or 0) - 60
-                    and VM:CanonicalActor(tx.rawSender or tx.player) == who then
+                    and VM:IsSameCharacter(tx.rawSender or tx.player, who) then
                     table.insert(cands, tx)
                 end
             end

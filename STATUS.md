@@ -4,8 +4,8 @@ Updated 2026-12-17. Read this together with `CLAUDE.md` (how we work) and `DECIS
 
 ## Versions
 * **Released:** `v1.6.6` (2026-12-10, tagged, on CurseForge). `main` = 1.6.6.
-* **`develop`:** `2.0.0-dev.7`. `.toc` stays at 1.6.6 until release. CHANGELOG section `## [2.0.0] - Unreleased` is up to date.
-* 2.0.0 contains: shared guild AH prices (dev.1), the Notices window (dev.2), popups only in rest areas plus the popups/indicator setting (dev.3), the window split into For you / Officer to-do / News with an officer popup setting (dev.4), task checks on changes instead of a short timer and withdrawals that wait for the bank log (dev.5), member price per item set by officers (dev.6), header scan age on the server clock in one line (dev.7), the popup taint fix and "no pay popup without gold" (from 1.6.7-dev.2).
+* **`develop`:** `2.0.0-dev.8`. `.toc` stays at 1.6.6 until release. CHANGELOG section `## [2.0.0] - Unreleased` is up to date.
+* 2.0.0 contains: shared guild AH prices (dev.1), the Notices window (dev.2), popups only in rest areas plus the popups/indicator setting (dev.3), the window split into For you / Officer to-do / News with an officer popup setting (dev.4), task checks on changes instead of a short timer and withdrawals that wait for the bank log (dev.5), member price per item set by officers (dev.6), header scan age on the server clock in one line (dev.7), held member payments matched across first-word and full officer names (dev.8), the popup taint fix and "no pay popup without gold" (from 1.6.7-dev.2).
 * **Release 2.0.0 only after the user has tested it in game and asks for it.**
 
 ## Waiting for the user's in-game test (planned for Sunday)
@@ -21,7 +21,8 @@ Everything below passes `sh tests/run_all.sh` but has not been seen in game.
 
 ## Open issues
 * **Header scan age looked wrong** ("158h 53m ago by Mango", wrapped over 6 lines). Fixed in dev.7 (server clock, days, one line, tooltip). Waiting for the user: the new header text and the `/vm diag` lines "Vault scanned" and "Clock: server minus PC (s)". A large clock difference confirms the cause; a small one means the vault was really not scanned with the bank window open for that long (then: who opened the bank recently?).
-* **Mango: 10g "held member payments"** after Mango deposited 5g (expected 5g). Possible causes: 15g received in total; the 5g booked as Mango's own donation instead of a TRANSFER; or the deposit came before the payment reached Mango's addon. **Waiting for the user:** does the 5g deposit show `[TRANSFER]` in the Ledger, and which `[PAYMENT]` entries (count, amounts) were received by Mango? Also a `/reload` + new `/vm diag` from Mango (the held-deposit check runs 20 s after login).
+* **Mango: 10g "held member payments"**: cause found in dev.8 (trade gives "Mango", bank log "Mango Tidecaller"; the deposits were never matched). Test: after `git pull` + `/reload` and opening the bank, the "Held by officers, not deposited" line for Mango should disappear (Mango deposited 16g and 154g since).
+* **Recipe request still PENDING** although the user received and paid for it (Requests tab, "[PENDING] Thall 1x Recipe: Greater Fire Protection Potion", requested 11/12). Waiting for the user: who handed it over and how (Approve + Withdraw in the addon, or taken out of the bank by hand), and on which version.
 * **Mixed versions:** officers on versions before 1.6 book Guild Needs payouts as a guild expense; officers should update.
 
 ## Next steps

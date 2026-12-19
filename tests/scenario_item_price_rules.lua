@@ -75,4 +75,32 @@ VM.Comms:SendHello()
 M.advance(3)
 local hello = sentWith("HELLO|")
 check("HELLO carries the newest rule time (field 13)", hello ~= nil and select(2, hello:gsub("|", "|")) >= 13)
+
+-- Vault row: officers get a visible % button that opens the price menu
+VM.UI:Toggle(); VM.UI:SelectTab(1); M.advance(1)
+local panel = _G["VaultManagerMainFrame"].panels[1]
+VM.UI:RefreshInventory(); M.advance(1)
+local runeRow
+for _, r in ipairs(panel.scroll.rows or {}) do if r:IsShown() and r.itemData and r.itemData.itemID == RUNE then runeRow = r end end
+if not runeRow then
+    -- categories start collapsed: expand all and look again
+    if panel.toggleAllBtn then panel.toggleAllBtn:GetScript("OnClick")(panel.toggleAllBtn) end
+    VM.UI:RefreshInventory(); M.advance(1)
+    for _, r in ipairs(panel.scroll.rows or {}) do if r:IsShown() and r.itemData and r.itemData.itemID == RUNE then runeRow = r end end
+end
+check("vault row found", runeRow ~= nil)
+if runeRow then
+    check("officer sees the % button", runeRow.priceBtn:IsShown() == true)
+    runeRow.priceBtn:GetScript("OnClick")(runeRow.priceBtn)
+    local menu = _G["VaultManagerChoiceMenu"]
+    check("price menu opens", menu and menu:IsShown() == true)
+    menu.buttons[2]:GetScript("OnClick")(menu.buttons[2])   -- 0% (free)
+    check("menu sets the item free", IR:Get(RUNE) == 0)
+    VM.UI:RefreshInventory()
+    check("row shows Free", (runeRow.priceText:GetText() or ""):find("Free", 1, true) ~= nil)
+    VM.IsOfficer = function() return false end
+    VM.UI:RefreshInventory()
+    check("member sees no % button and no marker", runeRow.priceBtn:IsShown() == false and not (runeRow.priceText:GetText() or ""):find("+", 1, true))
+    VM.IsOfficer = oldOff
+end
 M.dumpErrors("final")

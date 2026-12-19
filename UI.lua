@@ -2735,9 +2735,8 @@ local function CreateInventoryRow(content)
     end)
 
     -- Officers: click the price to set this item's member price (all tabs); members never see it
-    row.priceBtn = CreateFrame("Button", nil, row)
-    row.priceBtn:SetPoint("LEFT", 370, 0)
-    row.priceBtn:SetSize(112, 22)
+    row.priceBtn = CreateModernButton(row, 22, 20, "%", { 0.15, 0.65, 0.95, 1 })
+    row.priceBtn:SetPoint("LEFT", 460, 0)
     row.priceBtn:SetScript("OnClick", function(selfBtn)
         if row.itemData and VM:IsOfficer() then UI:OpenItemPriceMenu(selfBtn, row.itemData) end
     end)
@@ -2752,7 +2751,7 @@ local function CreateInventoryRow(content)
         else
             GameTooltip:AddLine("Follows the tab rule.", 1, 1, 1, true)
         end
-        GameTooltip:AddLine("Click to change it (officers only; members only see the price).", 0.6, 0.6, 0.6, true)
+        GameTooltip:AddLine("Click to change it: tab default, free, 25%, 50% or 75% of AH (officers only; members only see the price).", 0.6, 0.6, 0.6, true)
         GameTooltip:Show()
     end)
     row.priceBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -2979,7 +2978,9 @@ function UI:RefreshInventory()
                     local itemRule = VM:GetEffectivePriceRule(STATE.selectedBankTab, item.itemID)
                     -- Officers see which items have their own price (blue +); members only the price
                     local ruleMark = (isOff and itemRule.item) and " |cff26a6f2+|r" or ""
-                    row.priceBtn:SetShown(isOff and tonumber(item.itemID) ~= nil and tonumber(item.itemID) > 0)
+                    local showPriceBtn = isOff and tonumber(item.itemID) ~= nil and tonumber(item.itemID) > 0
+                    row.priceBtn:SetShown(showPriceBtn)
+                    row.priceText:SetWidth(showPriceBtn and 84 or 108)
                     if itemRule.item and itemRule.mode == "PERCENT" and (tonumber(itemRule.percent) or 0) <= 0 then
                         row.priceText:SetText("Price: |cff44dd77Free|r" .. ruleMark)
                     elseif effectivePrice > 0 then

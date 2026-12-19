@@ -560,6 +560,75 @@ function Comms:BroadcastResetDecline(id)
     self:SendRaw(string.format("RESETDECLINE|%s", EscapeStr(id or "")))
 end
 
+-- Open requests this client still shows (PENDING/APPROVED/PREPARED): ask the guild whether they are
+-- finished. The timestamp sync misses updates when a PC was offline or members' PC clocks differ;
+-- an officer holding a finished copy answers with the request and its Ledger entries.
+local REQCHK_INTERVAL = 600
+local REQCHK_MIN_AGE = 600
+local reqChkAnswered = {}       -- request id -> GetTime() when someone answered (no double answers)
+
+function Comms:CheckOpenRequests()
+    if VM.isUnguilded or not VM.db or not VM.db.requests then return 0 end
+    local nowGT = GetTime and GetTime() or 0
+    if self.lastReqChkAt and (nowGT - self.lastReqChkAt) < REQCHK_INTERVAL then return 0 end
+    self.lastReqChkAt = nowGT
+    local now = time()
+    local ids = {}
+    for id, r in pairs(VM.db.requests) do
+        if type(r) == "table" and (r.status == "PENDING" or r.status == "APPROVED" or r.status == "PREPARED")
+            and (now - (tonumber(r.createdAt) or now)) >= REQCHK_MIN_AGE then
+            table.insert(ids, tostring(id))
+        end
+    end
+    if #ids == 0 then return 0 end
+    table.sort(ids)
+    local guild = (GetGuildInfo and GetGuildInfo("player")) or ""
+    local limit = math.max(100, 254 - 1 - #guild)
+    local sent, parts, len = 0, {}, #"REQCHK|"
+    local function Flush()
+        if #parts > 0 and sent < 3 then
+            self:SendRaw("REQCHK|" .. table.concat(parts, ","))
+            sent = sent + 1
+        end
+        parts, len = {}, #"REQCHK|"
+    end
+    for _, id in ipairs(ids) do
+        local e = EscapeStr(id)
+        if len + #e + 1 > limit then Flush() end
+        table.insert(parts, e)
+        len = len + #e + 1
+    end
+    Flush()
+    return sent
+end
+
+-- Officers: answer for requests we know are finished (request plus its charge and payments)
+function Comms:OnRequestCheck(idList)
+    if not VM:IsOfficer() or not VM.db or not VM.db.requests then return end
+    local FINISHED = { FULFILLED = true, DELIVERED = true, REJECTED = true, WRITTEN_OFF = true, DELETED = true }
+    local todo = {}
+    for raw in tostring(idList or ""):gmatch("[^,]+") do
+        local id = UnescapeStr(raw)
+        local r = VM.db.requests[id]
+        if r and FINISHED[r.status] then table.insert(todo, id) end
+    end
+    if #todo == 0 then return end
+    local function Run()
+        local nowGT = GetTime and GetTime() or 0
+        for _, id in ipairs(todo) do
+            local r = VM.db.requests[id]
+            if r and FINISHED[r.status] and not (reqChkAnswered[id] and (nowGT - reqChkAnswered[id]) < 30) then
+                reqChkAnswered[id] = nowGT
+                Comms:BroadcastRequest(r)
+                for _, tx in pairs(VM.db.ledger or {}) do
+                    if type(tx) == "table" and tx.fulfillmentId == id then Comms:BroadcastTransaction(tx) end
+                end
+            end
+        end
+    end
+    if C_Timer and C_Timer.After then C_Timer.After(1 + math.random() * 4, Run) else Run() end
+end
+
 function Comms:SendHello()
     if VM.isUnguilded or not IsInGuild() then return end
     self.lastHelloSentAt = time()
@@ -578,6 +647,10 @@ function Comms:SendHello()
     local itemRuleTs = (VM.ItemRules and VM.ItemRules.GetMaxTs) and VM.ItemRules:GetMaxTs() or 0
     self:SendRaw(string.format("HELLO|%d|%d|%d|%d|%d|%d|%d|%s|%s|%d|%d|%d",
         VM.VERSION, epoch, invTs, reqTs, mainTs, ruleTs, txTs, EscapeStr(addonVer), EscapeStr(build), needTs, priceTs, itemRuleTs))
+    -- After the normal catch-up: ask about requests that are still open here
+    if C_Timer and C_Timer.After then
+        C_Timer.After(25, function() Comms:CheckOpenRequests() end)
+    end
 end
 
 -- Peers' data epochs (from HELLO); messages from clients still on an older epoch are ignored so
@@ -791,6 +864,11 @@ function Comms:OnMessageReceived(msg, sender)
 
     if cmd == "PRICE" then
         if VM.Prices and VM.Prices:OnMessage(parts, sender) then ScheduleUIRefresh() end
+        return
+    end
+
+    if cmd == "REQCHK" then
+        Comms:OnRequestCheck(parts[2])
         return
     end
 
@@ -1248,6 +1326,7 @@ function Comms:OnMessageReceived(msg, sender)
             return
         end
 
+        reqChkAnswered[req.id] = nowGT
         if req.updatedAt >= recentPeerBroadcasts.reqTs then
             recentPeerBroadcasts.reqTs = req.updatedAt
             recentPeerBroadcasts.reqAt = nowGT

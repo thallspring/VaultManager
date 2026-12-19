@@ -516,6 +516,55 @@ function Ledger:InvalidateRequestIndex()
     reqIndex = nil
 end
 
+-- The same delivery booked twice under different ids: an officer closed a request by hand (Complete on an
+-- approved request) on a PC that never got the delivery from another PC, and the original entries arrive
+-- later. Keeps one request charge (lowest id) and drops payments of the same amount beyond what the
+-- request costs. Dropped copies become local tombstones (dupOf, never broadcast), the same on every client.
+function Ledger:ResolveRequestDuplicates(reqID)
+    if not reqID or not VM.db or not VM.db.ledger then return 0 end
+    local charges, payments = {}, {}
+    for _, tx in pairs(VM.db.ledger) do
+        if type(tx) == "table" and tx.fulfillmentId == reqID and not tx.deleted and not tx.voided and not tx.dupOf then
+            if tx.source == "REQUEST" and tx.type == "OUT" then table.insert(charges, tx)
+            elseif tx.source == "PAYMENT" and tx.type == "IN" then table.insert(payments, tx) end
+        end
+    end
+    local byId = function(a, b) return tostring(a.id) < tostring(b.id) end
+    local dropped = 0
+    table.sort(charges, byId)
+    for i = 2, #charges do
+        charges[i].deleted = true
+        charges[i].dupOf = charges[1].id
+        dropped = dropped + 1
+    end
+    local due = charges[1] and tonumber(charges[1].chargedTotalPrice) or nil
+    if due and #payments > 1 then
+        table.sort(payments, byId)
+        local paid = 0
+        for _, p in ipairs(payments) do paid = paid + (p.unitPriceAtTime or 0) * (p.count or 1) end
+        for i = #payments, 2, -1 do
+            if paid <= due then break end
+            local p = payments[i]
+            local amt = (p.unitPriceAtTime or 0) * (p.count or 1)
+            for j = 1, i - 1 do
+                local q = payments[j]
+                if not q.dupOf and (q.unitPriceAtTime or 0) * (q.count or 1) == amt then
+                    p.deleted = true
+                    p.dupOf = q.id
+                    paid = paid - amt
+                    dropped = dropped + 1
+                    break
+                end
+            end
+        end
+    end
+    if dropped > 0 then
+        reqIndex = nil
+        VM:LogDebug(string.format("ResolveRequestDuplicates: %s dropped %d duplicate entries", tostring(reqID), dropped))
+    end
+    return dropped
+end
+
 function Ledger:GetRequestIndex()
     local now = (GetTime and GetTime()) or 0
     local ledger = VM.db and VM.db.ledger
@@ -792,6 +841,31 @@ function Ledger:ReconcileHeldDeposits()
         if self.InvalidateRequestIndex then self:InvalidateRequestIndex() end
     end
     return changed
+end
+
+-- An officer marks their own request Paid after paying it straight into the Guild Bank (often on another PC):
+-- their gold deposit of exactly that amount since the request was made becomes the transfer of that payment.
+function Ledger:BookOwnDepositAsTransfer(who, amount, since)
+    amount = math.floor(tonumber(amount) or 0)
+    if amount <= 0 or not VM.db or not VM.db.ledger then return nil end
+    local best
+    for _, tx in pairs(VM.db.ledger) do
+        if tx.source == "BANK_MONEY_LOG" and VM:NormalizeAction(tx.type) == "IN" and not tx.deleted and not tx.voided and not tx.dupOf
+            and (tonumber(tx.unitPriceAtTime) or 0) * (tonumber(tx.count) or 1) == amount
+            and (tonumber(tx.timestamp) or 0) >= (tonumber(since) or 0) - 60
+            and VM:IsSameCharacter(tx.rawSender or tx.player, who) then
+            if not best or (tx.timestamp or 0) > (best.timestamp or 0) then best = tx end
+        end
+    end
+    if not best then return nil end
+    best.source = "TRANSFER"
+    best.chargedUnitPrice = 0
+    best.chargedTotalPrice = amount
+    best.note = string.format("Transfer of member payments (%s)", VM:FormatMoneyPlain(amount))
+    best.updatedAt = math.max(time(), (best.updatedAt or 0) + 1)
+    VM.Comms:BroadcastTransaction(best)
+    if self.InvalidateRequestIndex then self:InvalidateRequestIndex() end
+    return best
 end
 
 -- Refund: the member gave the item back and got their gold back. Booked as gold OUT on the member

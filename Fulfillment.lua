@@ -759,6 +759,10 @@ function Fulfillment:CompleteManually(reqID, paid)
     if live and live.status == "FULFILLED" and not wasFulfilled then
         if paid and due > 0 then
             VM.Ledger:RecordPayment(live.requester, due, VM:GetPlayerName(), "MANUAL", nil, live.id)
+            -- Own request paid earlier straight into the Guild Bank: that deposit is the payment, not a donation
+            if VM:IsSameCharacter(live.requester, VM:GetPlayerName()) and VM.Ledger.BookOwnDepositAsTransfer then
+                VM.Ledger:BookOwnDepositAsTransfer(VM:GetPlayerName(), due, tonumber(live.createdAt) or 0)
+            end
         elseif due > 0 then
             VM:Print(string.format("|cffffaa00%s owes %s for this request (shown under Unpaid).|r", live.requester or "?", VM:FormatMoney(due)))
         end

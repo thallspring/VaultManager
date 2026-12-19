@@ -1045,7 +1045,7 @@ function UI:CreateRequestsHelpModal()
         "• |cff26a6f2Approve + Withdraw|r / |cff26a6f2Withdraw All|r — Approve and take out in one click, or take out every approved request in a row.\n" ..
         "• |cff26a6f2Withdraw|r — Takes the items/gold out of the Guild Bank (any tab) into your bags.\n" ..
         "• |cff26a6f2Fulfill|r — Fills the open Mail or Trade with all your prepared orders for that member. You click Send/Trade; after Send the next member is filled automatically.\n" ..
-        "• |cff44dd77Complete|r — Automatic on Send / finished trade. Clicking it asks whether the member paid.\n" ..
+        "• |cff44dd77Complete|r — Automatic on Send / finished trade. Clicking it asks whether the member paid. On an approved request it marks a delivery made without Withdraw (by hand or on another PC).\n" ..
         "• |cffffaa00Awaiting CoD|r — Paid when the CoD money arrives in your mailbox; a returned mail puts the order back to PREPARED.\n" ..
         "• |cffffd700Return|r — Puts the items/gold back in the Guild Bank; request goes back to APPROVED.\n" ..
         "• |cffff5555Cancel|r — Cancels the request (items you keep are charged to you).\n" ..
@@ -3617,7 +3617,8 @@ function UI:RefreshRequests()
                                     string.format("Withdraw the %s from the Guild Bank into your bags (switches to the right tab automatically).", deliverHint))
                             end
                             AddBtn("Fulfill", "FULFILL", "disabled", THEME.accent, "Withdraw first.")
-                            AddBtn("Complete", "COMPLETE", "disabled", THEME.green, "Completes automatically when the mail is sent or the trade finishes.")
+                            AddBtn("Complete", "COMPLETE", claim and "disabled" or "active", THEME.green,
+                                "Already delivered without Withdraw here (taken from the bank by hand, or handled on another PC whose update never arrived)? Click to mark it delivered; you will be asked whether it was paid.")
                             AddBtn("Cancel", "CANCEL", "active", THEME.red, "Cancel this approved request and release reserved stock.")
                         elseif isOwnReq then
                             AddBtn("Cancel", "CANCEL_OWN", "active", THEME.red, "Cancel your request.")

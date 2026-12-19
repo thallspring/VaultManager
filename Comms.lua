@@ -1711,6 +1711,9 @@ function Comms:OnMessageReceived(msg, sender)
         if tx.id ~= "" and (not existing or tx.updatedAt > (existing.updatedAt or existing.timestamp or 0)) then
             VM.db.ledger[tx.id] = tx
             if VM.Ledger and VM.Ledger.InvalidateRequestIndex then VM.Ledger:InvalidateRequestIndex() end
+            if tx.fulfillmentId and (tx.source == "REQUEST" or tx.source == "PAYMENT") and VM.Ledger.ResolveRequestDuplicates then
+                VM.Ledger:ResolveRequestDuplicates(tx.fulfillmentId)
+            end
             MarkDataReceived()
             ScheduleUIRefresh()
         end

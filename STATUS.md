@@ -4,7 +4,7 @@ Updated 2026-12-17. Read this together with `CLAUDE.md` (how we work) and `DECIS
 
 ## Versions
 * **Released:** `v1.6.6` (2026-12-10, tagged, on CurseForge). `main` = 1.6.6.
-* **`develop`:** `2.0.0-dev.9`. `.toc` stays at 1.6.6 until release. CHANGELOG section `## [2.0.0] - Unreleased` is up to date.
+* **`develop`:** `2.0.0-dev.10`. `.toc` stays at 1.6.6 until release. CHANGELOG section `## [2.0.0] - Unreleased` is up to date.
 * 2.0.0 contains: shared guild AH prices (dev.1), the Notices window (dev.2), popups only in rest areas plus the popups/indicator setting (dev.3), the window split into For you / Officer to-do / News with an officer popup setting (dev.4), task checks on changes instead of a short timer and withdrawals that wait for the bank log (dev.5), member price per item set by officers (dev.6), header scan age on the server clock in one line (dev.7), held member payments matched across first-word and full officer names (dev.8, confirmed in game), stale open requests closed from the Ledger (dev.9), the popup taint fix and "no pay popup without gold" (from 1.6.7-dev.2).
 * **Release 2.0.0 only after the user has tested it in game and asks for it.**
 
@@ -22,7 +22,7 @@ Everything below passes `sh tests/run_all.sh` but has not been seen in game.
 ## Open issues
 * **Header scan age**: dev.7/9 show only "6d 14h ago" (server clock, tooltip with details). The old 158h was plausible (that PC had been offline). Still to confirm in game that the line is no longer cut off.
 * In game OK (dev.8): Mango's "held member payments" line is gone.
-* **Recipe request still PENDING** on the desktop PC although withdrawn (ROG Ally) and paid; the Ledger has the withdrawal. dev.9 closes open requests whose delivery is in the Ledger and stops old open copies from reopening finished ones. Test: after `git pull` + `/reload` the request should move to History within a few seconds. If not: check in the Ledger (Thall) whether the recipe line says it belongs to the request.
+* **Recipe request still PENDING** on the desktop PC (still after dev.9, so no Ledger charge there is linked to the request). Waiting for the user: the Ledger lines under Thall about the recipe (withdrawal and payment, with their tags). Workaround offered: none yet; do not Reject before the Ledger is checked (the withdrawal may be booked as a direct withdrawal at 100% AH).
 * **Mixed versions:** officers on versions before 1.6 book Guild Needs payouts as a guild expense; officers should update.
 
 ## Next steps

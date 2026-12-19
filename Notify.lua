@@ -410,12 +410,13 @@ local function Build()
     ok:SetPoint("BOTTOMRIGHT", -12, 12)
     local clear = Button(frame, 90, "Clear news", function() N:Clear() end)
     clear:SetPoint("RIGHT", ok, "LEFT", -8, 0)
+    frame.clearBtn = clear
     frame.hint = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     frame.hint:SetPoint("BOTTOMLEFT", 14, 12)
     frame.hint:SetWidth(WIDTH - 230)
     frame.hint:SetJustifyH("LEFT")
     if frame.hint.SetWordWrap then frame.hint:SetWordWrap(true) end
-    frame.hint:SetText("Choose when this window opens: Settings > Messages. Open it again: Notices or /vm notices.")
+    frame.hint:SetText("When this window opens: Settings > Messages.\nOpen it again: Notices or /vm notices.")
 
     -- Hide first: a new frame starts shown, and the first Hide must not mark notices read
     frame:Hide()
@@ -464,9 +465,11 @@ function N:Render()
             end
         end
     end
-    Section("mine", "For you", t.mine, true)
-    Section("officer", "Officer to-do", t.officer, true)
+    -- Tasks cannot be cleared: they go away by themselves once they are done
+    Section("mine", "For you  |cff777777(goes away when done)|r", t.mine, true)
+    Section("officer", "Officer to-do  |cff777777(goes away when done)|r", t.officer, true)
     Section("news", "News", news, false)
+    if frame.clearBtn then frame.clearBtn:SetShown(#news > 0) end
 
     local y, n = 0, 0
     for i, e in ipairs(entries) do

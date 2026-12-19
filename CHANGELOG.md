@@ -4,7 +4,7 @@
 
 All notable changes to **Vault Manager** will be documented in this file.
 
-## [2.0.0] - Unreleased
+## [2.0.0] - 2026-12-19
 
 ### Added
 - **Shared guild prices.** Members with an auction addon (Auctionator, TSM and others) now share their auction house prices for the items the guild deals in. Everyone uses the newest AH price known in the guild, so members and officers without an auction addon no longer price items at the vendor price (which often meant paying the 1g minimum).

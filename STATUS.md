@@ -22,7 +22,7 @@ Everything below passes `sh tests/run_all.sh` but has not been seen in game.
 ## Open issues
 * **Header scan age**: dev.7/9 show only "6d 14h ago" (server clock, tooltip with details). The old 158h was plausible (that PC had been offline). Still to confirm in game that the line is no longer cut off.
 * In game OK (dev.8): Mango's "held member payments" line is gone.
-* **Recipe request still PENDING** on the desktop PC: its Ledger has no recipe line at all (the ROG Ally's withdrawal and payment never synced there; the timestamp catch-up skips older entries). dev.11: the PC asks the guild about its open requests (REQCHK) ~25s after login/sync; an officer online who has the finished request (the ROG Ally itself, or an officer who was online then) answers. Test: be online at the same time as such an officer, wait a minute (or click Data Synced); the request should move to History and the recipe charge/payment appear under Thall. If nobody online has it: log in on the ROG Ally once while the desktop is online. The user cannot (same account on both). dev.12: Approve + *Complete* (now active on APPROVED) closes it by hand; *Paid* on an own request turns the matching earlier gold deposit into a TRANSFER (`Ledger:BookOwnDepositAsTransfer`); late copies of the charge/payment are dropped locally (`Ledger:ResolveRequestDuplicates`, dupOf, lowest id kept).
+* In game OK (dev.12): the recipe request on the desktop PC was closed with Approve + Complete (Paid); manual Complete on APPROVED rows works.
 * **Mixed versions:** officers on versions before 1.6 book Guild Needs payouts as a guild expense; officers should update.
 
 ## Next steps

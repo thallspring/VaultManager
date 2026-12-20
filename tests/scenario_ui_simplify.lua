@@ -106,4 +106,22 @@ for _, tx in pairs(VM.db.ledger) do
 end
 check("gold donation recorded for the member", found ~= nil and modal:IsShown() == false)
 
+
+-- Shift-click on a Vault item puts its link in chat
+M.bank.open = true; GuildBankFrame:Show(); M.fire("GUILDBANKBAGSLOTS_CHANGED"); M.advance(5)
+VM.UI:SelectTab(1); VM.UI:RefreshInventory()
+vault.toggleAllBtn:GetScript("OnClick")(vault.toggleAllBtn)   -- expand all categories
+local vrow
+for _, r in ipairs(vault.scroll.rows) do if r:IsShown() == true and type(r.itemData) == "table" and rawget(r, "itemData") then vrow = r break end end
+local inserted
+local origIns, origShift = ChatEdit_InsertLink, IsShiftKeyDown
+ChatEdit_InsertLink = function(l) inserted = l; return true end
+IsShiftKeyDown = function() return true end
+if vrow then vrow.nameBtn:GetScript("OnClick")(vrow.nameBtn) end
+IsShiftKeyDown = function() return false end
+check("shift-click links a Vault item in chat", vrow ~= nil and type(inserted) == "string" and inserted:find("|Hitem:") ~= nil)
+inserted = nil
+if vrow then vrow.nameBtn:GetScript("OnClick")(vrow.nameBtn) end
+check("plain click does not link", inserted == nil)
+ChatEdit_InsertLink, IsShiftKeyDown = origIns, origShift
 M.dumpErrors("final")

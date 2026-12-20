@@ -6,6 +6,9 @@ All notable changes to **Vault Manager** will be documented in this file.
 
 ## [2.0.1] - Unreleased
 
+### Added
+- Shift-click an item in the Vault, on the Requests tab or in the Ledger to link it in chat (the chat box opens if needed); Ctrl-click previews it.
+
 ### Changed
 - Simpler main window. The tabs are now called *Vault*, *Requests*, *Guild Needs*, *Ledger*, *Ranking*, *Roster* and *Settings*.
 - Members see their own requests first on the Requests tab; requests of other members are collected in one closed section at the bottom.

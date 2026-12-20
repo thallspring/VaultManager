@@ -503,6 +503,23 @@ local function ShowItemTooltip(selfFrame, itemLink, itemID, itemName, tx, isHist
     GameTooltip:Show()
 end
 
+-- Shift-click puts the item link in chat (opens the chat box if needed), Ctrl-click previews it
+local function TryLinkItem(link)
+    if type(link) ~= "string" or not link:find("|H") then return false end
+    if IsShiftKeyDown and IsShiftKeyDown() then
+        local done = false
+        if ChatEdit_InsertLink then done = ChatEdit_InsertLink(link) and true or false end
+        if not done and ChatFrameUtil and ChatFrameUtil.InsertLink then done = ChatFrameUtil.InsertLink(link) and true or false end
+        if not done and ChatFrame_OpenChat then ChatFrame_OpenChat(link); done = true end
+        return done
+    elseif IsControlKeyDown and IsControlKeyDown() and DressUpItemLink then
+        DressUpItemLink(link)
+        return true
+    end
+    return false
+end
+UI.TryLinkItem = TryLinkItem
+
 local function HideItemTooltip()
     GameTooltip:Hide()
 end
@@ -2809,6 +2826,12 @@ local function CreateInventoryRow(content)
     row.iconBtn:SetScript("OnLeave", OnRowLeave)
     row.nameBtn:SetScript("OnEnter", function(selfBtn) OnRowEnter(selfBtn) end)
     row.nameBtn:SetScript("OnLeave", OnRowLeave)
+    local function OnItemClick()
+        local itm = row.itemData
+        if itm then TryLinkItem(itm.itemLink or itm.link) end
+    end
+    row.nameBtn:SetScript("OnClick", OnItemClick)
+    row.iconBtn:SetScript("OnClick", OnItemClick)
 
     row.qtyBtn:SetScript("OnClick", function(selfBtn)
         local avail = row.maxPick or row.available or 1
@@ -3291,6 +3314,10 @@ local function CreateRequestRow(content)
         local bg = selfRow.baseBg or THEME.rowOdd
         selfRow:SetBackdropColor(bg[1], bg[2], bg[3], bg[4])
         HideItemTooltip()
+    end)
+    row:SetScript("OnMouseUp", function(selfRow)
+        local r = selfRow.reqData
+        if r and not r.isGoldRequest then TryLinkItem(r.itemLink) end
     end)
 
     -- % of AH request without any AH price in the guild: confirm before the vendor price is locked
@@ -4085,6 +4112,10 @@ local function CreateLedgerRow(content)
     for _, b in ipairs({ row.actionBtn, row.deleteBtn, row.pairBtn }) do
         b:HookScript("OnLeave", HideHoverButtonsIfLeft)
     end
+    row:SetScript("OnMouseUp", function(selfRow)
+        local tx = selfRow.txData
+        if tx and selfRow.showItemTooltip then TryLinkItem(tx.itemLink) end
+    end)
 
     row.expandBtn:SetScript("OnClick", function()
         if row.groupMainKey then

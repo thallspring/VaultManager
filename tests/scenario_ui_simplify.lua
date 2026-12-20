@@ -124,4 +124,49 @@ inserted = nil
 if vrow then vrow.nameBtn:GetScript("OnClick")(vrow.nameBtn) end
 check("plain click does not link", inserted == nil)
 ChatEdit_InsertLink, IsShiftKeyDown = origIns, origShift
+
+-- Who took what: recent withdrawals of an item, and the newest-first Ledger view
+local now = time()
+local function out(id, who, ago, extra)
+    local tx = { id = id, type = "OUT", player = who, rawSender = who, itemID = 14047, itemLink = M.items[14047].link, itemName = "Runecloth",
+        count = 5, unitPriceAtTime = 1000, timestamp = now - ago, updatedAt = now - ago, source = "BANK_LOG" }
+    for k, v in pairs(extra or {}) do tx[k] = v end
+    VM.db.ledger[id] = tx
+end
+out("W1", "Mango Tidecaller", 3600)
+out("W2", "Raidboss Lead", 60)
+out("W3", "Mango Tidecaller", 86400 * 2)
+out("W4", "Raidboss Lead", 30, { deleted = true })
+out("W5", "Mango Tidecaller", 86400 * 5)
+VM.db.ledger.D1 = { id = "D1", type = "IN", player = "Mango Tidecaller", itemID = 14047, itemLink = M.items[14047].link, itemName = "Runecloth",
+    count = 5, unitPriceAtTime = 1000, timestamp = now - 10, updatedAt = now - 10, source = "BANK_LOG" }
+VM.Ledger:InvalidateRequestIndex()
+local rec = VM.UI:GetRecentWithdrawals(14047, 3)
+check("last 3 withdrawals, newest first, deleted skipped", #rec == 3 and rec[1].id == "W2" and rec[2].id == "W1" and rec[3].id == "W3")
+
+VM.UI:SelectTab(3)
+VM.db.uiPrefs.ledgerView = "OUT"
+VM.UI:RefreshLedger()
+local lines = {}
+for _, r in ipairs(led.scroll.rows) do
+    if r:IsShown() == true and type(r.txData) == "table" and rawget(r, "txData") then lines[#lines + 1] = r end
+end
+local okOrder = #lines >= 3 and lines[1].txData.id == "W2" and lines[2].txData.id == "W1"
+local anyIn = false
+for _, r in ipairs(lines) do if r.txData.type ~= "OUT" then anyIn = true end end
+check("Withdrawals only: newest first, no deposits", okOrder and not anyIn)
+check("line names who took it", lines[1] and lines[1].subText:GetText():find("Raidboss") ~= nil)
+VM.db.uiPrefs.ledgerView = "NEWEST"
+VM.UI:RefreshLedger()
+local posD1, posW2
+local n = 0
+for _, r in ipairs(led.scroll.rows) do
+    if r:IsShown() == true and type(r.txData) == "table" and rawget(r, "txData") then
+        n = n + 1
+        if r.txData.id == "D1" then posD1 = n elseif r.txData.id == "W2" then posW2 = n end
+    end
+end
+check("Newest first includes deposits in time order", posD1 and posW2 and posD1 < posW2)
+VM.db.uiPrefs.ledgerView = nil
+VM.UI:RefreshLedger()
 M.dumpErrors("final")

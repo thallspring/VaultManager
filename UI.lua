@@ -520,6 +520,22 @@ local function TryLinkItem(link)
 end
 UI.TryLinkItem = TryLinkItem
 
+-- Newest withdrawals of one item from the Ledger (who took it out), at most n
+function UI:GetRecentWithdrawals(itemID, n)
+    local id = tonumber(itemID)
+    local out = {}
+    if not id or id <= 0 or not (VM.db and VM.db.ledger) then return out end
+    for _, tx in pairs(VM.db.ledger) do
+        if type(tx) == "table" and tonumber(tx.itemID) == id and tx.type == "OUT" and not tx.deleted
+            and not tx.isDerived and not tx.dupOf and tx.source ~= "WRITE_OFF" then
+            out[#out + 1] = tx
+        end
+    end
+    table.sort(out, function(a, b) return (tonumber(a.timestamp) or 0) > (tonumber(b.timestamp) or 0) end)
+    for i = #out, (n or 3) + 1, -1 do out[i] = nil end
+    return out
+end
+
 local function HideItemTooltip()
     GameTooltip:Hide()
 end
@@ -884,6 +900,7 @@ local TAB_HELP = {
         body =
             "|cff26a6f2Everyone|r\n" ..
             "• Every deposit and withdrawal, grouped by main character (alts are counted under their main).\n" ..
+            "• The view button switches to |cff26a6f2Newest first|r (the whole bank history with who did it) or |cff26a6f2Withdrawals only|r (who took what). Hovering an item in the Vault also shows the last 3 who took it.\n" ..
             "• |cff44dd77Donated|r = what a member gave the bank. |cffff6666Received|r = what they took or bought (at the price they were charged).\n" ..
             "• Items are valued at the current AH price, so taking something out and putting it back always nets to 0g.\n" ..
             "• |cff26a6f2GUILD BANK / OPERATIONS|r holds guild expenses (Raid, Member, Tabs). |cff26a6f2SUBSIDY|r = the discount members got on % of AH tabs; |cff44dd77SURPLUS|r = extra from the 1g minimum.\n" ..
@@ -2812,6 +2829,18 @@ local function CreateInventoryRow(content)
                 GameTooltip:AddLine(src, 0.7, 0.7, 0.7, true)
                 GameTooltip:Show()
             end
+            -- Who took this item out of the bank lately
+            local recent = UI:GetRecentWithdrawals(itm.itemID, 3)
+            if #recent > 0 and GameTooltip:IsShown() then
+                GameTooltip:AddLine(" ")
+                GameTooltip:AddLine("Last taken out:", 0.6, 0.8, 1)
+                for _, tx in ipairs(recent) do
+                    local who = (tx.player == "UNATTRIBUTED" or not tx.player) and "Unknown" or VM:NormalizeName(tx.player)
+                    GameTooltip:AddDoubleLine(string.format("%s  %dx", who, tonumber(tx.count) or 1),
+                        VM:FormatAgo(math.max(0, time() - (tonumber(tx.timestamp) or time()))) .. " ago", 0.9, 0.9, 0.9, 0.6, 0.6, 0.6)
+                end
+                GameTooltip:Show()
+            end
         end
     end
     local function OnRowLeave()
@@ -3967,6 +3996,27 @@ function UI:BuildLedgerPanel(panel)
     end)
     panel.exportBtn = exportBtn
 
+    -- View: grouped per member, or the whole bank history newest first (optionally withdrawals only)
+    local LEDGER_VIEWS = {
+        { key = "MEMBER", label = "By member" },
+        { key = "NEWEST", label = "Newest first" },
+        { key = "OUT", label = "Withdrawals only" },
+    }
+    local viewBtn = CreateModernDropdown(topBar, 130, 22, "By member")
+    viewBtn:SetPoint("LEFT", exportBtn, "RIGHT", 6, 0)
+    viewBtn.Update = function(selfBtn)
+        local cur = GetUIPrefs().ledgerView or "MEMBER"
+        for _, o in ipairs(LEDGER_VIEWS) do if o.key == cur then selfBtn:SetText(o.label) end end
+    end
+    viewBtn:SetScript("OnClick", function(selfBtn)
+        UI:OpenChoiceMenu(selfBtn, LEDGER_VIEWS, GetUIPrefs().ledgerView or "MEMBER", function(key)
+            GetUIPrefs().ledgerView = (key ~= "MEMBER") and key or nil
+            UI:RefreshLedger()
+        end)
+    end)
+    AttachHelp(viewBtn, "By member: totals per player. Newest first: every deposit and withdrawal in the order it happened, with who did it. Withdrawals only: who took what out of the bank.")
+    panel.viewBtn = viewBtn
+
     -- Officer tools (shown/hidden in RefreshLedger): one button for manual entries
     local officerBar = CreateFrame("Frame", nil, topBar)
     officerBar:SetSize(110, 24)
@@ -4257,6 +4307,176 @@ function UI:RefreshLedger()
 
     local unpaidByMain = VM.Ledger.GetUnpaidByMain and VM.Ledger:GetUnpaidByMain() or {}
 
+    -- One entry line (under a member, or in the newest-first view with flat = true)
+    local function RenderTxRow(tx, grp, flat)
+        local sub = AcquireRow()
+        local subBg = THEME.rowOdd
+        local isSummary = (tx.type == "SUMMARY" or tx.itemLink == "SUMMARY")
+        local isDerived = (tx.isDerived == true)
+        local isGold = (not isSummary) and (not isDerived) and (tx.itemID == 0 or tx.itemLink == "GOLD")
+        local isItemTx = (not isSummary) and (not isGold)
+
+        sub.baseBg = subBg
+        sub.groupMainKey = nil
+        sub.txData = tx
+        sub.showItemTooltip = isItemTx
+        sub.actionMode = nil
+
+        sub:SetBackdropColor(subBg[1], subBg[2], subBg[3], subBg[4])
+        sub:SetBackdropBorderColor(0, 0, 0, 0)
+        sub:ClearAllPoints()
+        sub:SetPoint("TOPLEFT", 4, -y)
+
+        sub.expandBtn:Hide()
+        sub.nameText:Hide()
+        sub.donatedText:Hide()
+        sub.receivedText:Hide()
+        sub.subText:Show()
+        sub.hoverBtns = nil
+        sub.actionBtn:Hide()
+        sub.deleteBtn:Hide()
+        sub.pairBtn:Hide()
+
+        local dir
+        if isSummary then
+            dir = "|cff8899aaSUMMARY|r"
+        elseif isDerived then
+            dir = (tx.derivedKind == "SURPLUS") and "|cff44dd77SURPLUS|r" or "|cff26a6f2SUBSIDY|r"
+        elseif tx.source == "WRITE_OFF" then
+            dir = "|cffff4444WRITE-OFF|r"
+        elseif tx.type == "OUT" then
+            dir = isGold and "|cffff6666GOLD OUT|r" or "|cffff6666OUT|r"
+        else
+            dir = isGold and "|cffffd700GOLD IN|r" or "|cff44dd77IN|r"
+        end
+
+        local val = VM.Ledger:GetTransactionValue(tx, useHist)
+        local dateStr = date("%d/%m %H:%M", tx.timestamp or 0)
+        local charTag = (tx.player ~= grp.mainName and tx.player ~= "UNATTRIBUTED" and tx.player ~= "GUILD")
+            and (" (" .. VM:ColorizeName(tx.player, grp.isLegacy and "808080" or nil) .. ")") or ""
+        if flat then
+            -- Newest-first view: always say who it was
+            local who = (tx.player == "UNATTRIBUTED") and "|cffff5555Unattributed|r"
+                or (tx.player == "GUILD") and "|cff26a6f2GUILD|r" or VM:ColorizeName(tx.player)
+            charTag = " " .. who
+        end
+
+        local catLabel = (grp.mainName == "GUILD" and tx.guildCategory and VM.Ledger.GetGuildCategoryLabel)
+            and VM.Ledger:GetGuildCategoryLabel(tx.guildCategory) or nil
+        local catTag = catLabel and string.format(" |cff26a6f2[%s]|r", catLabel) or ""
+
+        local rawTag = ""
+        if tx.rawSender and tx.rawSender ~= "" and tx.rawSender ~= tx.player and tx.rawSender ~= "UNATTRIBUTED" then
+            local verb
+            if isDerived then
+                verb = (tx.derivedKind == "SURPLUS") and "from" or "for"
+            else
+                verb = (tx.type == "OUT") and "by" or "from"
+            end
+            rawTag = string.format(" |cffaaaaaa(%s %s)|r", verb, VM:ColorizeName(tx.rawSender))
+        end
+
+        local noteTag = (tx.note and tx.note ~= "") and (" |cffcccccc— " .. tx.note .. "|r") or ""
+        if tx.voided then
+            noteTag = " |cffffd700[RETURN PAIRED — 0g]|r" .. noteTag
+        elseif tx.source == "TRANSFER" then
+            noteTag = " |cff26a6f2[TRANSFER]|r" .. noteTag
+        elseif tx.source == "PAYMENT" then
+            noteTag = " |cff44dd77[PAYMENT]|r" .. noteTag
+        elseif tx.source == "REFUND" then
+            noteTag = " |cff26a6f2[REFUND]|r" .. noteTag
+        elseif tx.source == "NEED_PAYOUT" then
+            noteTag = " |cffffd700[GUILD NEED PAYOUT]|r" .. noteTag
+        elseif tx.source == "DEBT_WRITEOFF" then
+            noteTag = (tx.type == "IN") and (" |cffff5555[UNPAID — WRITTEN OFF]|r" .. noteTag)
+                or (" |cffff5555[UNPAID DEBT WRITTEN OFF]|r" .. noteTag)
+        end
+
+        local ruleTag = ""
+        if tx.type == "OUT" and not isGold and not isSummary and not isDerived and tx.source ~= "WRITE_OFF" then
+            if tx.isFFA or tx.priceMode == "FREE" then
+                ruleTag = " |cff44dd77(FFA)|r"
+            elseif tx.priceMode == "PERCENT" or (tx.chargedUnitPrice ~= nil and tx.unitPriceAtTime and tx.chargedUnitPrice < tx.unitPriceAtTime and tx.chargedUnitPrice > 0) then
+                local pct = tx.pricePercent or 50
+                ruleTag = string.format(" |cff26a6f2(%d%% AH)|r", pct)
+            end
+        end
+
+        if isSummary then
+            sub.subText:SetText(string.format("|cff999999%s|r [%s] %s — In: %s | Out: %s",
+                dateStr, dir, tx.itemName or "Monthly Summary",
+                VM:FormatMoney(tx.contributed or 0), VM:FormatMoney(tx.received or 0)))
+        elseif isDerived then
+            sub.subText:SetText(string.format("|cff999999%s|r [%s]%s%s: %dx %s — %s%s",
+                dateStr, dir, catTag, rawTag, tx.count or 1, tx.itemLink or tx.itemName or "Item", VM:FormatMoney(val), noteTag))
+        elseif isGold then
+            sub.subText:SetText(string.format("|cff999999%s|r [%s]%s%s%s: %s%s",
+                dateStr, dir, catTag, charTag, rawTag, VM:FormatMoney(val), noteTag))
+        elseif grp.isLegacy and not flat then
+            sub.subText:SetText(string.format("|cff808080%s [%s]%s: %dx %s — %s%s%s|r",
+                dateStr, tx.source == "WRITE_OFF" and "WRITE-OFF" or (tx.type == "OUT" and "OUT" or "IN"),
+                charTag, tx.count or 1, tx.itemName or "Item", VM:FormatMoney(val), ruleTag, noteTag))
+        else
+            sub.subText:SetText(string.format("|cff999999%s|r [%s]%s%s%s: %dx %s — %s%s%s",
+                dateStr, dir, catTag, charTag, rawTag, tx.count or 1, tx.itemLink or tx.itemName or "Item", VM:FormatMoney(val), ruleTag, noteTag))
+        end
+
+        local showDelete = isOff and (not isDerived) and (not isSummary) and VM.Ledger:CanDeleteTransaction(tx)
+        local showAction = false
+        local showPair = false
+        if isOff and isItemTx and not isDerived then
+            if tx.voided then
+                sub.pairBtn:SetText("Unpair")
+                sub.pairBtn.tooltipText = "Undo the return pairing; both entries count again."
+                showPair = true
+            elseif VM.Ledger:FindPairCandidate(tx) then
+                sub.pairBtn:SetText("Pair")
+                sub.pairBtn.tooltipText = "Pair this item with its matching withdrawal/return so both net to 0g regardless of price changes."
+                showPair = true
+            end
+        end
+
+        if isOff and not isSummary and not isDerived then
+            if grp.mainName == "UNATTRIBUTED" then
+                sub.actionMode = "ASSIGN_UNATTRIBUTED"
+                sub.actionBtn:SetText("Assign Member")
+                showAction = true
+            else
+                sub.actionMode = "REASSIGN"
+                sub.actionBtn:SetText("Reassign")
+                showAction = true
+            end
+        end
+
+        local rightEdge = -8
+        local hoverBtns = {}
+        if showDelete then
+            sub.deleteBtn:Show()
+            hoverBtns[#hoverBtns + 1] = sub.deleteBtn
+            rightEdge = -32
+        end
+        if showPair then
+            sub.pairBtn:ClearAllPoints()
+            sub.pairBtn:SetPoint("RIGHT", rightEdge, 0)
+            sub.pairBtn:Show()
+            hoverBtns[#hoverBtns + 1] = sub.pairBtn
+            rightEdge = rightEdge - 56
+        end
+        if showAction then
+            sub.actionBtn:ClearAllPoints()
+            sub.actionBtn:SetPoint("RIGHT", rightEdge, 0)
+            sub.actionBtn:Show()
+            -- Unattributed entries are a to-do: Assign Member stays visible
+            if sub.actionMode ~= "ASSIGN_UNATTRIBUTED" then hoverBtns[#hoverBtns + 1] = sub.actionBtn end
+            rightEdge = rightEdge - 112
+        end
+        sub.hoverBtns = hoverBtns
+        sub:SetHoverButtonsShown(sub.IsMouseOver and sub:IsMouseOver() == true)
+        sub.subText:SetWidth(math.max(300, 690 + rightEdge))
+
+        y = y + 25
+    end
+
     local function RenderGroup(grp)
         local isExpanded = (q ~= "") or (STATE.expandedMains[grp.mainName] == true)
         local header = AcquireRow()
@@ -4322,170 +4542,51 @@ function UI:RefreshLedger()
 
             for _, tx in ipairs(grp.transactions) do
                 if headerMatchesQuery or LedgerTxMatchesSearch(tx, q) then
-                    local sub = AcquireRow()
-                    local subBg = THEME.rowOdd
-                    local isSummary = (tx.type == "SUMMARY" or tx.itemLink == "SUMMARY")
-                    local isDerived = (tx.isDerived == true)
-                    local isGold = (not isSummary) and (not isDerived) and (tx.itemID == 0 or tx.itemLink == "GOLD")
-                    local isItemTx = (not isSummary) and (not isGold)
-
-                    sub.baseBg = subBg
-                    sub.groupMainKey = nil
-                    sub.txData = tx
-                    sub.showItemTooltip = isItemTx
-                    sub.actionMode = nil
-
-                    sub:SetBackdropColor(subBg[1], subBg[2], subBg[3], subBg[4])
-                    sub:SetBackdropBorderColor(0, 0, 0, 0)
-                    sub:ClearAllPoints()
-                    sub:SetPoint("TOPLEFT", 4, -y)
-
-                    sub.expandBtn:Hide()
-                    sub.nameText:Hide()
-                    sub.donatedText:Hide()
-                    sub.receivedText:Hide()
-                    sub.subText:Show()
-                    sub.hoverBtns = nil
-                    sub.actionBtn:Hide()
-                    sub.deleteBtn:Hide()
-                    sub.pairBtn:Hide()
-
-                    local dir
-                    if isSummary then
-                        dir = "|cff8899aaSUMMARY|r"
-                    elseif isDerived then
-                        dir = (tx.derivedKind == "SURPLUS") and "|cff44dd77SURPLUS|r" or "|cff26a6f2SUBSIDY|r"
-                    elseif tx.source == "WRITE_OFF" then
-                        dir = "|cffff4444WRITE-OFF|r"
-                    elseif tx.type == "OUT" then
-                        dir = isGold and "|cffff6666GOLD OUT|r" or "|cffff6666OUT|r"
-                    else
-                        dir = isGold and "|cffffd700GOLD IN|r" or "|cff44dd77IN|r"
-                    end
-
-                    local val = VM.Ledger:GetTransactionValue(tx, useHist)
-                    local dateStr = date("%d/%m %H:%M", tx.timestamp or 0)
-                    local charTag = (tx.player ~= grp.mainName and tx.player ~= "UNATTRIBUTED" and tx.player ~= "GUILD")
-                        and (" (" .. VM:ColorizeName(tx.player, grp.isLegacy and "808080" or nil) .. ")") or ""
-
-                    local catLabel = (grp.mainName == "GUILD" and tx.guildCategory and VM.Ledger.GetGuildCategoryLabel)
-                        and VM.Ledger:GetGuildCategoryLabel(tx.guildCategory) or nil
-                    local catTag = catLabel and string.format(" |cff26a6f2[%s]|r", catLabel) or ""
-
-                    local rawTag = ""
-                    if tx.rawSender and tx.rawSender ~= "" and tx.rawSender ~= tx.player and tx.rawSender ~= "UNATTRIBUTED" then
-                        local verb
-                        if isDerived then
-                            verb = (tx.derivedKind == "SURPLUS") and "from" or "for"
-                        else
-                            verb = (tx.type == "OUT") and "by" or "from"
-                        end
-                        rawTag = string.format(" |cffaaaaaa(%s %s)|r", verb, VM:ColorizeName(tx.rawSender))
-                    end
-
-                    local noteTag = (tx.note and tx.note ~= "") and (" |cffcccccc— " .. tx.note .. "|r") or ""
-                    if tx.voided then
-                        noteTag = " |cffffd700[RETURN PAIRED — 0g]|r" .. noteTag
-                    elseif tx.source == "TRANSFER" then
-                        noteTag = " |cff26a6f2[TRANSFER]|r" .. noteTag
-                    elseif tx.source == "PAYMENT" then
-                        noteTag = " |cff44dd77[PAYMENT]|r" .. noteTag
-                    elseif tx.source == "REFUND" then
-                        noteTag = " |cff26a6f2[REFUND]|r" .. noteTag
-                    elseif tx.source == "NEED_PAYOUT" then
-                        noteTag = " |cffffd700[GUILD NEED PAYOUT]|r" .. noteTag
-                    elseif tx.source == "DEBT_WRITEOFF" then
-                        noteTag = (tx.type == "IN") and (" |cffff5555[UNPAID — WRITTEN OFF]|r" .. noteTag)
-                            or (" |cffff5555[UNPAID DEBT WRITTEN OFF]|r" .. noteTag)
-                    end
-
-                    local ruleTag = ""
-                    if tx.type == "OUT" and not isGold and not isSummary and not isDerived and tx.source ~= "WRITE_OFF" then
-                        if tx.isFFA or tx.priceMode == "FREE" then
-                            ruleTag = " |cff44dd77(FFA)|r"
-                        elseif tx.priceMode == "PERCENT" or (tx.chargedUnitPrice ~= nil and tx.unitPriceAtTime and tx.chargedUnitPrice < tx.unitPriceAtTime and tx.chargedUnitPrice > 0) then
-                            local pct = tx.pricePercent or 50
-                            ruleTag = string.format(" |cff26a6f2(%d%% AH)|r", pct)
-                        end
-                    end
-
-                    if isSummary then
-                        sub.subText:SetText(string.format("|cff999999%s|r [%s] %s — In: %s | Out: %s",
-                            dateStr, dir, tx.itemName or "Monthly Summary",
-                            VM:FormatMoney(tx.contributed or 0), VM:FormatMoney(tx.received or 0)))
-                    elseif isDerived then
-                        sub.subText:SetText(string.format("|cff999999%s|r [%s]%s%s: %dx %s — %s%s",
-                            dateStr, dir, catTag, rawTag, tx.count or 1, tx.itemLink or tx.itemName or "Item", VM:FormatMoney(val), noteTag))
-                    elseif isGold then
-                        sub.subText:SetText(string.format("|cff999999%s|r [%s]%s%s%s: %s%s",
-                            dateStr, dir, catTag, charTag, rawTag, VM:FormatMoney(val), noteTag))
-                    elseif grp.isLegacy then
-                        sub.subText:SetText(string.format("|cff808080%s [%s]%s: %dx %s — %s%s%s|r",
-                            dateStr, tx.source == "WRITE_OFF" and "WRITE-OFF" or (tx.type == "OUT" and "OUT" or "IN"),
-                            charTag, tx.count or 1, tx.itemName or "Item", VM:FormatMoney(val), ruleTag, noteTag))
-                    else
-                        sub.subText:SetText(string.format("|cff999999%s|r [%s]%s%s%s: %dx %s — %s%s%s",
-                            dateStr, dir, catTag, charTag, rawTag, tx.count or 1, tx.itemLink or tx.itemName or "Item", VM:FormatMoney(val), ruleTag, noteTag))
-                    end
-
-                    local showDelete = isOff and (not isDerived) and (not isSummary) and VM.Ledger:CanDeleteTransaction(tx)
-                    local showAction = false
-                    local showPair = false
-                    if isOff and isItemTx and not isDerived then
-                        if tx.voided then
-                            sub.pairBtn:SetText("Unpair")
-                            sub.pairBtn.tooltipText = "Undo the return pairing; both entries count again."
-                            showPair = true
-                        elseif VM.Ledger:FindPairCandidate(tx) then
-                            sub.pairBtn:SetText("Pair")
-                            sub.pairBtn.tooltipText = "Pair this item with its matching withdrawal/return so both net to 0g regardless of price changes."
-                            showPair = true
-                        end
-                    end
-
-                    if isOff and not isSummary and not isDerived then
-                        if grp.mainName == "UNATTRIBUTED" then
-                            sub.actionMode = "ASSIGN_UNATTRIBUTED"
-                            sub.actionBtn:SetText("Assign Member")
-                            showAction = true
-                        else
-                            sub.actionMode = "REASSIGN"
-                            sub.actionBtn:SetText("Reassign")
-                            showAction = true
-                        end
-                    end
-
-                    local rightEdge = -8
-                    local hoverBtns = {}
-                    if showDelete then
-                        sub.deleteBtn:Show()
-                        hoverBtns[#hoverBtns + 1] = sub.deleteBtn
-                        rightEdge = -32
-                    end
-                    if showPair then
-                        sub.pairBtn:ClearAllPoints()
-                        sub.pairBtn:SetPoint("RIGHT", rightEdge, 0)
-                        sub.pairBtn:Show()
-                        hoverBtns[#hoverBtns + 1] = sub.pairBtn
-                        rightEdge = rightEdge - 56
-                    end
-                    if showAction then
-                        sub.actionBtn:ClearAllPoints()
-                        sub.actionBtn:SetPoint("RIGHT", rightEdge, 0)
-                        sub.actionBtn:Show()
-                        -- Unattributed entries are a to-do: Assign Member stays visible
-                        if sub.actionMode ~= "ASSIGN_UNATTRIBUTED" then hoverBtns[#hoverBtns + 1] = sub.actionBtn end
-                        rightEdge = rightEdge - 112
-                    end
-                    sub.hoverBtns = hoverBtns
-                    sub:SetHoverButtonsShown(sub.IsMouseOver and sub:IsMouseOver() == true)
-                    sub.subText:SetWidth(math.max(300, 690 + rightEdge))
-
-                    y = y + 25
+                    RenderTxRow(tx, grp, false)
                 end
             end
         end
     end
+
+    -- Newest-first view: every entry in time order with who did it
+    local view = uiPrefs.ledgerView or "MEMBER"
+    if panel.viewBtn then panel.viewBtn:Update() end
+    if panel.toggleAllBtn then panel.toggleAllBtn:SetShown(view == "MEMBER") end
+    if view ~= "MEMBER" then
+        local list = {}
+        for _, grp in ipairs(allGroups) do
+            if not (hideLegacy and grp.isLegacy) then
+                local grpMatches = (q ~= "") and grp.mainName and grp.mainName:lower():find(q, 1, true)
+                for _, tx in ipairs(grp.transactions) do
+                    local isSummary = (tx.type == "SUMMARY" or tx.itemLink == "SUMMARY")
+                    if not isSummary and tx.isDerived ~= true and (view ~= "OUT" or tx.type == "OUT")
+                        and (grpMatches or LedgerTxMatchesSearch(tx, q)) then
+                        list[#list + 1] = { tx = tx, grp = grp }
+                    end
+                end
+            end
+        end
+        table.sort(list, function(a, b) return (a.tx.timestamp or 0) > (b.tx.timestamp or 0) end)
+        local maxRows = 300
+        for i = 1, math.min(#list, maxRows) do RenderTxRow(list[i].tx, list[i].grp, true) end
+        local more = panel.scroll.moreNote
+        if not more then
+            more = content:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+            panel.scroll.moreNote = more
+        end
+        if #list > maxRows or #list == 0 then
+            more:ClearAllPoints()
+            more:SetPoint("TOPLEFT", 10, -(y + 4))
+            more:SetText(#list == 0 and "No entries." or string.format("Showing the newest %d of %d entries. Type a name or item in the filter to narrow it down.", maxRows, #list))
+            more:Show()
+            y = y + 22
+        else
+            more:Hide()
+        end
+        content:SetHeight(math.max(1, y))
+        return
+    end
+    if panel.scroll.moreNote then panel.scroll.moreNote:Hide() end
 
     for _, grp in ipairs(primaryGroups) do
         RenderGroup(grp)

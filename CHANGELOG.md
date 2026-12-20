@@ -7,6 +7,8 @@ All notable changes to **Vault Manager** will be documented in this file.
 ## [2.0.1] - Unreleased
 
 ### Added
+- **See who took what.** The Ledger has a view button: *By member* (as before), *Newest first* (every deposit and withdrawal in the order it happened, with who did it) and *Withdrawals only*. The filter box works in every view.
+- Hovering an item in the Vault shows the last 3 members who took it out of the bank, with the amount and how long ago.
 - Shift-click an item in the Vault, on the Requests tab or in the Ledger to link it in chat (the chat box opens if needed); Ctrl-click previews it.
 
 ### Changed

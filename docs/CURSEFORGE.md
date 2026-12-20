@@ -4,7 +4,7 @@
 
 Vault Manager gives every guild member a live view of the Guild Bank and a simple way to ask for items or gold. It gives officers a guided workflow from approval to delivery, and it keeps a shared, self-balancing guild ledger that every member's addon keeps in sync. There is no server, website or external tool to set up.
 
-Built and tested on **WoW Forever** (Classic Era 1.15.x with Guild Banks). It works for any guild, and nothing is tied to a specific guild or realm.
+Built and tested on **WoW Forever** (client 1.60.1, Classic Era with Guild Banks). The file is also marked for Classic Era 1.15.9 and TBC Anniversary 2.5.6, but those clients are not tested. It works for any guild, and nothing is tied to a specific guild or realm.
 
 ---
 
@@ -100,3 +100,15 @@ Built and tested on **WoW Forever** (Classic Era 1.15.x with Guild Banks). It wo
 - No libraries required.
 
 Found a bug or have an idea? Please include the output of `/vm diag` in your report.
+
+## Support Development
+
+If Vault Manager helps keep your guild bank organized and saves your officers time, consider supporting ongoing development with a coffee:
+
+👉 **[Support Vault Manager on Ko-fi](https://ko-fi.com/thallspring)**
+
+***Vault Manager is currently in active development, with UI, features and functionality undergoing frequent adjustments.***
+
+Feedback, bug reports, and feature suggestions are always welcome!
+
+**Thallspring**

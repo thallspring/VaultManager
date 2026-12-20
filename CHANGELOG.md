@@ -11,6 +11,9 @@ All notable changes to **Vault Manager** will be documented in this file.
 - Hovering an item in the Vault shows the last 3 members who took it out of the bank, with the amount and how long ago.
 - Shift-click an item in the Vault, on the Requests tab or in the Ledger to link it in chat (the chat box opens if needed); Ctrl-click previews it.
 
+### Fixed
+- Shared AH prices from auction addons that do not report how old their data is (TSM, Aux, Auctioneer) were treated as brand new and always won over newer prices from other members. They are now dated to that player's last visit at the auction house, and are only shared after such a visit.
+
 ### Changed
 - Officers enter the total in *Assign* in whole gold instead of copper.
 - The item tooltip in the Vault shows the AH price that is used, and your own auction addon's price next to it when a member's shared price wins. `/vm price <item>` lists every price known for an item and which one is used.

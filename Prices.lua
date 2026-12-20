@@ -41,19 +41,22 @@ local function Store()
     return VM.db.sharedPrices
 end
 
--- Own auction addon: price and the time of its data (Auctionator reports the age in days;
--- other addons are taken as current)
+-- Own auction addon: price, time of its data and addon name. Only Auctionator reports the age of
+-- a price; for other addons (or Auctionator without age data) the price is dated to this account's
+-- last visit at the auction house (0 = never seen), never "now", so a stale price cannot win as the
+-- newest one in the guild.
 function Prices:GetOwn(itemID, itemLink)
     local id = tonumber(itemID)
     if not id or id <= 0 or not VM.LookupOwnAHPrice then return nil end
-    local price = VM.LookupOwnAHPrice(id, itemLink)
+    local price, addon = VM.LookupOwnAHPrice(id, itemLink)
     if not price or price <= 0 then return nil end
-    local at = Now()
-    if Auctionator and Auctionator.API and Auctionator.API.v1 and Auctionator.API.v1.GetAuctionAgeByItemID then
+    local at
+    if addon == "Auctionator" and Auctionator and Auctionator.API and Auctionator.API.v1 and Auctionator.API.v1.GetAuctionAgeByItemID then
         local ok, days = pcall(Auctionator.API.v1.GetAuctionAgeByItemID, ADDON_NAME, id)
-        if ok and tonumber(days) then at = at - math.floor(tonumber(days)) * DAY end
+        if ok and tonumber(days) then at = Now() - math.floor(tonumber(days)) * DAY end
     end
-    return price, at
+    if not at then at = math.min(Now(), tonumber(VM.db and VM.db.lastAHSeen) or 0) end
+    return price, at, addon
 end
 
 function Prices:GetShared(itemID)
@@ -75,6 +78,7 @@ function Prices:GetBest(itemID, itemLink)
 end
 
 local function AgeText(at)
+    if (tonumber(at) or 0) <= 0 then return "age unknown" end
     local days = math.floor((Now() - (tonumber(at) or 0)) / DAY)
     if days <= 0 then return "today" end
     if days == 1 then return "1 day old" end
@@ -107,9 +111,9 @@ function Prices:Explain(itemID, itemLink)
     local id = tonumber(itemID)
     if not id or id <= 0 then return { "Usage: /vm price <item link or item ID>" } end
     local lines = { string.format("Prices for item %d:", id) }
-    local own, ownAt = self:GetOwn(id, itemLink)
-    lines[#lines + 1] = own and string.format("  Your auction addon: %s, %s", VM:FormatMoneyPlain(own), AgeText(ownAt))
-        or "  Your auction addon: none"
+    local own, ownAt, addon = self:GetOwn(id, itemLink)
+    lines[#lines + 1] = own and string.format("  Your auction addon (%s): %s, %s", tostring(addon or "?"), VM:FormatMoneyPlain(own),
+        (ownAt > 0) and AgeText(ownAt) or "age unknown (visit the auction house)") or "  Your auction addon: none"
     local s = self:GetShared(id)
     lines[#lines + 1] = s and string.format("  Shared: %s by %s, %s", VM:FormatMoneyPlain(s.p), VM:NormalizeName(s.by or "?"), AgeText(s.at))
         or "  Shared: none"
@@ -198,7 +202,8 @@ function Prices:Publish()
     local entries = {}
     for id, link in pairs(self:CollectItemIDs()) do
         local p, at = self:GetOwn(id, type(link) == "string" and link or nil)
-        if p then
+        -- A price without any known date is used locally but never shared
+        if p and at > 0 then
             local s = store[id]
             local sAt = s and tonumber(s.at) or 0
             local send = false
@@ -285,8 +290,14 @@ end
 -- Publish after login and after the auction house closed (new scan data)
 local f = CreateFrame("Frame")
 f:RegisterEvent("PLAYER_LOGIN")
+pcall(f.RegisterEvent, f, "AUCTION_HOUSE_SHOW")
 pcall(f.RegisterEvent, f, "AUCTION_HOUSE_CLOSED")
 f:SetScript("OnEvent", function(_, event)
+    if event == "AUCTION_HOUSE_SHOW" or event == "AUCTION_HOUSE_CLOSED" then
+        -- Date for prices of addons that do not report their age (they scan at the auction house)
+        if VM.db then VM.db.lastAHSeen = Now() end
+    end
+    if event == "AUCTION_HOUSE_SHOW" then return end
     if event == "PLAYER_LOGIN" then
         Prices:SchedulePublish(45 + math.random() * 30)
     else

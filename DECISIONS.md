@@ -6,6 +6,7 @@ Decisions made with the user that still apply. Newest context first within each 
 * The **newest AH price known in the guild wins**, whether it is the own auction addon's price or one shared by a member.
 * Only members with a price addon publish prices; the vendor price is never shared as an AH price.
 * **Vendor price only as last resort** (no AH price anywhere in the guild): marked with an orange `*` in the Vault, named in the tooltip, and the officer must confirm before approving.
+* Prices of auction addons that do not report their age (TSM, Aux, Auctioneer, Auctionator without age data) are dated to the account's **last auction house visit**, never "now"; without a visit they are used locally but not shared (user, 2026-12-20: the addon is used by other guilds too, assume the conflict happens).
 * **No age limit** on shared prices; the tooltip shows who shared it and how old it is.
 * The price is locked at approval (now from the shared price list).
 * **Member price per item:** officers (all of them) choose tab default, 0%, 25%, 50% or 75% of AH per item. One rule per item for **all tabs**; it overrides the tab rule, a locked tab stays locked. Only officers see the control and the marker; members see the resulting price.

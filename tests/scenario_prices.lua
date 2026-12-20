@@ -63,6 +63,33 @@ P:Publish(); M.advance(3)
 for _, m in ipairs(M.sent) do if m:find("^PRICE|") then again = true end end
 check("small change (under 5%) not published", not again)
 
+-- 5b) Addons without a price age (TSM etc.): dated to the last auction house visit, never "now"
+local savedAtr = _G.Auctionator
+_G.Auctionator = nil
+local tsm = { [RUNE] = 60000 }
+_G.TSM_API = { GetCustomPriceValueFromItemString = function(_, s) return tsm[tonumber(s:match("i:(%d+)"))] end }
+VM.db.lastAHSeen = nil
+VM.db.sharedPrices[RUNE] = { p = 95000, at = now - 10 * 86400, by = "Mango Tidecaller" }
+VM:InvalidatePriceCache()
+local tp, tat, taddon = P:GetOwn(RUNE)
+check("TSM price without an AH visit has no date", tp == 60000 and tat == 0 and taddon == "TSM")
+check("dated shared price beats an undated TSM price", VM:GetEffectiveLivePrice(RUNE, nil, 0) == 95000)
+M.sent = {}
+P:Publish(); M.advance(3)
+local tsmPub = false
+for _, m in ipairs(M.sent) do if m:find("^PRICE|") then tsmPub = true end end
+check("undated price is not shared", not tsmPub)
+M.fire("AUCTION_HOUSE_CLOSED"); M.advance(25)
+VM:InvalidatePriceCache()
+local _, tat2 = P:GetOwn(RUNE)
+check("after an AH visit the TSM price is dated to it", tat2 > now - 60)
+check("then it beats the older shared price", VM:GetEffectiveLivePrice(RUNE, nil, 0) == 60000)
+M.advance(80)   -- let the publish scheduled at login run before the next steps
+_G.TSM_API = nil
+_G.Auctionator = savedAtr
+VM.db.sharedPrices[RUNE] = nil
+VM:InvalidatePriceCache()
+
 -- 6) Many items fit the 255-byte limit
 local entries = {}
 for i = 1, 60 do VM.db.sharedPrices[20000 + i] = { p = 123456789, at = now - i, by = "Thallock" } end

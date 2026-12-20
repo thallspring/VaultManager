@@ -9,7 +9,7 @@ _G.VaultManager = VM
 VM.PREFIX = "VMGR_V1"
 VM.VERSION = 9
 -- Development build marker: set to e.g. "1.6.0-dev.1 (date)" while testing, nil for releases
-VM.BUILD = "2.0.1-dev.7 (2026-12-20)"
+VM.BUILD = "2.0.1-dev.8 (2026-12-20)"
 VM.OFFICER_MAX_RANK_INDEX = 1
 -- Admin ranks (by index, never by name): 0 = Guild Master, 1 = the guild's built-in officer rank.
 -- Only admin ranks may change Vault Manager configuration (officer ranks, tab rules, guild reset).
@@ -1213,7 +1213,7 @@ function VM:GetItemAHPrice(itemID, itemLink)
     if self.Prices and self.Prices.GetBest then
         price = self.Prices:GetBest(itemID, itemLink)
     else
-        price = LookupItemAHPrice(itemID, itemLink)
+        price = (LookupItemAHPrice(itemID, itemLink))
     end
     if not hit then
         priceCacheCount = priceCacheCount + 1
@@ -1243,7 +1243,7 @@ LookupItemAHPrice = function(itemID, itemLink)
     if TSM_API and TSM_API.GetCustomPriceValueFromItemString then
         local ok, price = pcall(TSM_API.GetCustomPriceValueFromItemString, "DBMarket", "i:" .. tostring(itemID))
         if ok and type(price) == "number" and price > 0 then
-            return price
+            return price, "TSM"
         end
     end
 
@@ -1251,13 +1251,13 @@ LookupItemAHPrice = function(itemID, itemLink)
     if Auctionator and Auctionator.API and Auctionator.API.v1 then
         local ok, price = pcall(Auctionator.API.v1.GetAuctionPriceByItemID, ADDON_NAME, itemID)
         if ok and type(price) == "number" and price > 0 then
-            return price
+            return price, "Auctionator"
         end
     end
     if Atr_GetAuctionBuyout then
         local ok, price = pcall(Atr_GetAuctionBuyout, itemLink or itemID)
         if ok and type(price) == "number" and price > 0 then
-            return price
+            return price, "Auctionator (old)"
         end
     end
 
@@ -1265,7 +1265,7 @@ LookupItemAHPrice = function(itemID, itemLink)
     if aux and aux.history and aux.history.value then
         local ok, price = pcall(aux.history.value, itemID)
         if ok and type(price) == "number" and price > 0 then
-            return price
+            return price, "Aux"
         end
     end
 
@@ -1273,13 +1273,14 @@ LookupItemAHPrice = function(itemID, itemLink)
     if AucAdvanced and AucAdvanced.API and AucAdvanced.API.GetMarketValue then
         local ok, price = pcall(AucAdvanced.API.GetMarketValue, itemLink or ("item:" .. tostring(itemID)))
         if ok and type(price) == "number" and price > 0 then
-            return price
+            return price, "Auctioneer"
         end
     end
 
     return nil
 end
--- This client's own auction addon (no vendor price); used by the guild price list
+-- This client's own auction addon (no vendor price); used by the guild price list.
+-- Returns price, addon name
 VM.LookupOwnAHPrice = function(itemID, itemLink) return LookupItemAHPrice(itemID, itemLink) end
 
 -- Max stack size for an item (nil when the item is not cached yet)

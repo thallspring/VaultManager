@@ -1372,6 +1372,7 @@ function Scanner:ScanLogs()
                         chargedTotalPrice = totalCharged,
                         priceMode = effMode,
                         pricePercent = effPct,
+                        guildCategory = (not matchedReq.isGoldRequest) and VM.Ledger:NormalizeGuildCategory(matchedReq.guildCategory) or nil,
                         isFFA = (effMode == "FREE"),
                         tab = entry.tab,
                         timestamp = entry.computedTimestamp,

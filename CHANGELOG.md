@@ -11,6 +11,7 @@ All notable changes to **Vault Manager** will be documented in this file.
 - The hint at the bottom of the Notices window is one short line above the buttons.
 
 ### Added
+- **Guild pays** button on item requests (officers). Use it when the guild covers the item, for example consumables or repair bots for a raid: the member owes nothing and the full value is booked on GUILD as a Raid or Member expense, which you pick in the confirmation. It works before approval (the approval keeps it) and after delivery; a payment already marked with *Paid* on that request is removed, so you no longer hold gold that was never paid.
 - **Open Vault Manager** button in the Notices window. It opens the main window on the Requests tab when a request waits for you, on Guild Needs for Guild Needs tasks, and closes the Notices window.
 
 ## [2.0.0] - 2026-12-19

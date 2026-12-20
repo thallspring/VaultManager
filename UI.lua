@@ -281,6 +281,24 @@ if StaticPopupDialogs then
         hideOnEscape = true,
         preferredIndex = 3,
     }
+    StaticPopupDialogs["VAULTMANAGER_GUILD_PAYS"] = {
+        text = "Let the guild pay?\n\n%s\n\nThe member pays nothing. The full value is booked on GUILD as a Raid or Member expense.%s",
+        button1 = "Raid",
+        button2 = "Cancel",
+        button3 = "Member",
+        OnAccept = function(self, data)
+            local d = data or self.data
+            if d and d.reqID and VM.Fulfillment then VM.Fulfillment:SetGuildPays(d.reqID, "RAID") end
+        end,
+        OnAlt = function(self, data)
+            local d = data or self.data
+            if d and d.reqID and VM.Fulfillment then VM.Fulfillment:SetGuildPays(d.reqID, "MEMBER") end
+        end,
+        timeout = 0,
+        whileDead = true,
+        hideOnEscape = true,
+        preferredIndex = 3,
+    }
     StaticPopupDialogs["VAULTMANAGER_WRITEOFF_DEBT"] = {
         text = "Write off unpaid amount?\n\n%s\n\nThe loss is charged to GUILD (Member) and stays visible as unpaid on %s in the Ledger.",
         button1 = "Write Off",
@@ -3139,7 +3157,7 @@ local function CreateRequestRow(content)
 
     -- Up to 5 right-aligned workflow buttons, laid out per request state in RefreshRequests
     row.btns = {}
-    for i = 1, 5 do
+    for i = 1, 6 do
         row.btns[i] = CreateModernButton(row, 58, 22, "", THEME.accent)
         row.btns[i]:Hide()
     end
@@ -3157,7 +3175,7 @@ local function CreateRequestRow(content)
             GameTooltip:Hide()
         end)
     end
-    for i = 1, 5 do AttachBtnTooltip(row.btns[i]) end
+    for i = 1, 6 do AttachBtnTooltip(row.btns[i]) end
 
     row:SetScript("OnEnter", function(selfRow)
         selfRow:SetBackdropColor(THEME.rowHover[1], THEME.rowHover[2], THEME.rowHover[3], 1)
@@ -3204,6 +3222,14 @@ local function CreateRequestRow(content)
             VM.Fulfillment:ReturnPreparedRequest(req.id)
         elseif actionKey == "DEBT_PAID" then
             VM.Fulfillment:MarkDebtPaid(req.id)
+        elseif actionKey == "GUILD_PAYS" then
+            local desc = string.format("%s: %dx %s", req.requester or "?", req.count or 1, req.itemName or "Item")
+            local paid = VM.Fulfillment:GetRecordedPayments(req)
+            local extra = ""
+            if paid > 0 then
+                extra = string.format("\n\nThe payment of %s recorded on this request is removed. If the member really paid it, give the gold back.", VM:FormatMoneyPlain(paid))
+            end
+            if StaticPopup_Show then StaticPopup_Show("VAULTMANAGER_GUILD_PAYS", desc, extra, { reqID = req.id }) end
         elseif actionKey == "DEBT_WRITEOFF" then
             local owed = VM.Fulfillment:GetOwedAmount(req)
             local desc = string.format("%s owes %s for %dx %s", req.requester or "?", VM:FormatMoneyPlain(owed), req.count or 1, req.itemName or "Item")
@@ -3250,7 +3276,7 @@ local function CreateRequestRow(content)
         end
     end
 
-    for i = 1, 5 do
+    for i = 1, 6 do
         row.btns[i]:SetScript("OnClick", function(selfBtn)
             if selfBtn:IsEnabled() then ExecuteAction(selfBtn.actionKey, row.reqData) end
         end)
@@ -3503,6 +3529,10 @@ function UI:RefreshRequests()
                             priceNote = string.format("  |cffaaaaaa(%s)|r", VM:FormatMoney(reqTotal))
                         end
 
+                        if VM.Fulfillment:IsGuildPays(req) then
+                            local gpLbl = VM.Ledger:GetGuildCategoryLabel(req.guildCategory) or tostring(req.guildCategory)
+                            priceNote = string.format("  |cff26a6f2[Guild pays: %s]|r", gpLbl)
+                        end
                         local leftTag = prepLeftGuild and " |cffff4444[OFFICER GONE]|r" or ""
                         row.info:SetText(string.format("[%s]  %s  —  %dx %s%s%s%s",
                             statusLabel,
@@ -3665,6 +3695,11 @@ function UI:RefreshRequests()
                             AddBtn("Paid", "DEBT_PAID", "active", THEME.green, "The member paid the outstanding amount to you (recorded as their payment).")
                             AddBtn("Write Off", "DEBT_WRITEOFF", "active", THEME.red, "Write off the unpaid amount: charged to GUILD (Member), shown as unpaid on the member in the Ledger.")
                         end
+                    end
+                    -- Guild pays: officers book the whole value as a guild expense (raid supplies and the like)
+                    if isOff and VM.Fulfillment:CanSetGuildPays(req) then
+                        AddBtn("Guild pays", "GUILD_PAYS", "active", THEME.gold,
+                            "The guild pays for this: the member owes nothing and the full value is booked on GUILD (Raid or Member). A payment already recorded here is removed.", 72)
                     end
                     -- Refund: the member brought the item back (offered on delivered item requests)
                     if req.status == "FULFILLED" and isOff and not req.isGoldRequest and VM.Fulfillment:GetRefundInfo(req, custodyByReq, chargeIdx) then

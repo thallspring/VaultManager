@@ -974,6 +974,97 @@ function Fulfillment:WriteOffDebt(reqID)
     if VM.UI then VM.UI:RefreshAll() end
 end
 
+-- Officer: the guild pays the whole value of an item request (raid supplies and the like). The member
+-- owes nothing and the value is booked on GUILD under the chosen category. Works before approval (the
+-- approval keeps it) and after delivery; a payment already recorded on the request is removed.
+local GUILD_PAYS_STATUSES = { PENDING = true, APPROVED = true, PREPARED = true, FULFILLED = true }
+local GUILD_PAYS_RECENT = 7 * 86400
+
+function Fulfillment:IsGuildPays(req)
+    return req ~= nil and not req.isGoldRequest and req.guildCategory ~= nil and req.guildCategory ~= ""
+end
+
+function Fulfillment:CanSetGuildPays(req)
+    if not req or req.isGoldRequest or self:IsGuildPays(req) then return false end
+    if not GUILD_PAYS_STATUSES[req.status] then return false end
+    if VM.Ledger and VM.Ledger.IsSaleCancelled and VM.Ledger:IsSaleCancelled(req.id) then return false end
+    if req.status == "FULFILLED" then
+        -- Delivered: offered while something is owed or for a few days after delivery (not on old history)
+        if self:GetOwedAmount(req) <= 0 and (time() - (tonumber(req.completedAt) or 0)) > GUILD_PAYS_RECENT then return false end
+    end
+    return true
+end
+
+-- Payments recorded on a request (what Guild pays would remove)
+function Fulfillment:GetRecordedPayments(req)
+    local total = 0
+    if not req or not VM.db or not VM.db.ledger then return 0 end
+    for _, tx in pairs(VM.db.ledger) do
+        if type(tx) == "table" and tx.fulfillmentId == req.id and not tx.deleted
+            and tx.source == "PAYMENT" and tx.type == "IN" then
+            total = total + (tonumber(tx.unitPriceAtTime) or 0) * (tonumber(tx.count) or 1)
+        end
+    end
+    return total
+end
+
+function Fulfillment:SetGuildPays(reqID, category)
+    if not VM:IsOfficer() then return end
+    local req = VM.db.requests[reqID]
+    if not self:CanSetGuildPays(req) then return end
+    local cat = VM.Ledger:NormalizeGuildCategory(category) or "RAID"
+    local now = time()
+    req.guildCategory = cat
+    req.priceMode = "PERCENT"
+    req.pricePercent = 0
+    req.quotedTotalPrice = 0
+    req.quotedUnitPrice = 0
+    req.updatedAt = now
+
+    local removed = 0
+    local changes = {}
+    for _, tx in pairs(VM.db.ledger or {}) do
+        if type(tx) == "table" and tx.fulfillmentId == req.id and not tx.deleted then
+            if tx.source == "REQUEST" and tx.type == "OUT" and not tx.voided then
+                table.insert(changes, { tx = tx, kind = "CHARGE" })
+            elseif tx.source == "PAYMENT" or tx.source == "DEBT_WRITEOFF" then
+                table.insert(changes, { tx = tx, kind = "SETTLE" })
+            end
+        end
+    end
+    for _, c in ipairs(changes) do
+        local tx = c.tx
+        if c.kind == "CHARGE" then
+            tx.priceMode = "PERCENT"
+            tx.pricePercent = 0
+            tx.chargedTotalPrice = 0
+            tx.chargedUnitPrice = 0
+            tx.isFFA = false
+            tx.guildCategory = cat
+            tx.updatedAt = now
+            VM.Comms:BroadcastTransaction(tx)
+        else
+            if tx.source == "PAYMENT" then
+                removed = removed + (tonumber(tx.unitPriceAtTime) or 0) * (tonumber(tx.count) or 1)
+            end
+            VM.Ledger:TombstoneTransaction(tx, "Guild pays")
+        end
+    end
+
+    VM.Comms:BroadcastRequest(req)
+    local catLabel = VM.Ledger:GetGuildCategoryLabel(cat) or cat
+    local what = string.format("%dx %s", tonumber(req.count) or 1, req.itemLink or req.itemName or "Item")
+    if removed > 0 then
+        VM:Print(string.format("The guild pays %s for |cffffff00%s|r (%s). The recorded payment of %s was removed.",
+            what, VM:NormalizeName(req.requester), catLabel, VM:FormatMoney(removed)))
+    else
+        VM:Print(string.format("The guild pays %s for |cffffff00%s|r (%s). The member owes nothing.",
+            what, VM:NormalizeName(req.requester), catLabel))
+    end
+    if VM.Notices and VM.Notices.RequestCheck then VM.Notices:RequestCheck() end
+    if VM.UI then VM.UI:RefreshAll() end
+end
+
 -- True when this player already has an open request for the same item on the same tab
 function Fulfillment:GetMyOpenRequestCount(itemKey, tabIndex)
     if not VM.db or not VM.db.requests then return 0, nil end
@@ -1181,7 +1272,11 @@ function Fulfillment:ApproveRequest(reqID)
 
     -- Lock the member price at approval: Ledger, CoD, trade whisper and debt all use this amount.
     -- The current price rule applies (an item price set after the request was made counts here)
-    if not req.isGoldRequest and (req.priceMode == "PERCENT" or req.priceMode == "FREE") and tonumber(req.tab) then
+    -- (an officer who chose Guild pays before approval keeps it)
+    if self:IsGuildPays(req) then
+        req.priceMode = "PERCENT"
+        req.pricePercent = 0
+    elseif not req.isGoldRequest and (req.priceMode == "PERCENT" or req.priceMode == "FREE") and tonumber(req.tab) then
         local rule = VM:GetEffectivePriceRule(tonumber(req.tab), req.itemID)
         if rule.mode == "PERCENT" or rule.mode == "FREE" then
             req.priceMode = rule.mode

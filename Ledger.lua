@@ -59,6 +59,7 @@ function Ledger:RecordFulfillment(req, officerName, customTimestamp)
         chargedTotalPrice = totalCharged,
         priceMode = req.priceMode,
         pricePercent = req.pricePercent,
+        guildCategory = (not req.isGoldRequest) and self:NormalizeGuildCategory(req.guildCategory) or nil,
         isFFA = (req.priceMode == "FREE"),
         tab = req.tab,
         timestamp = txTimestamp,
@@ -1387,6 +1388,18 @@ function Ledger:GetTransactionValue(tx, useHistorical, priceMode)
     return self:GetFullItemValue(tx, useHistorical, priceMode)
 end
 
+-- Category of a request charge the guild pays in full (Guild pays on the request), else nil
+function Ledger:GetGuildPaysCategory(tx)
+    if not tx or tx.type ~= "OUT" or tx.source ~= "REQUEST" then return nil end
+    if tonumber(tx.chargedTotalPrice) ~= 0 then return nil end
+    local cat = self:NormalizeGuildCategory(tx.guildCategory)
+    if not cat and tx.fulfillmentId and VM.db and VM.db.requests then
+        local req = VM.db.requests[tx.fulfillmentId]
+        if req and not req.isGoldRequest then cat = self:NormalizeGuildCategory(req.guildCategory) end
+    end
+    return cat
+end
+
 -- Computes dynamic zero-sum GUILD adjustment for discounted (% of AH) member withdrawals:
 -- Positive = Guild subsidy (OUT on GUILD); Negative = 1g min rounding surplus (IN on GUILD)
 function Ledger:GetGuildSubsidyDelta(tx, useHistorical, priceMode)
@@ -1504,6 +1517,13 @@ function Ledger:GetAggregatedByMain(useHistorical, periodFilter, priceMode)
             local delta = self:GetGuildSubsidyDelta(tx, useHistorical, priceMode)
             if delta ~= 0 then
                 local guildGrp = EnsureGroup(groups, "GUILD")
+                -- Guild pays (officer choice on the request): the whole value is a guild expense in its category
+                local subCat, subNote = "MEMBER", string.format("Member subsidy (%d%% AH)", tx.pricePercent or 50)
+                local expCat = self:GetGuildPaysCategory(tx)
+                if expCat then
+                    subCat = expCat
+                    subNote = "Guild expense (" .. (self:GetGuildCategoryLabel(expCat) or expCat) .. ")"
+                end
                 if delta > 0 then
                     local subTx = {
                         id = "DERIVED_SUB_" .. tostring(tx.id),
@@ -1511,7 +1531,7 @@ function Ledger:GetAggregatedByMain(useHistorical, periodFilter, priceMode)
                         player = "GUILD",
                         rawSender = pNorm,
                         attributedTo = "GUILD",
-                        guildCategory = "MEMBER",
+                        guildCategory = subCat,
                         itemID = tx.itemID,
                         itemLink = tx.itemLink,
                         itemName = tx.itemName,
@@ -1520,7 +1540,7 @@ function Ledger:GetAggregatedByMain(useHistorical, periodFilter, priceMode)
                         derivedValue = delta,
                         isDerived = true,
                         derivedKind = "SUBSIDY",
-                        note = string.format("Member subsidy (%d%% AH)", tx.pricePercent or 50),
+                        note = subNote,
                         timestamp = tx.timestamp or 0,
                         source = "DERIVED_SUBSIDY",
                     }

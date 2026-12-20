@@ -15,6 +15,7 @@ Decisions made with the user that still apply. Newest context first within each 
 
 ## Guild expenses on requests (2.0.1)
 * Officers can mark an item request **Guild pays** (before approval or after delivery): the member owes 0g and the full value goes on GUILD; the officer **picks Raid or Member each time**. A *Paid* already recorded on that request is removed.
+* **Write Off stays** next to Guild pays: it is for a member who should have paid and did not (marked [UNPAID]); Guild pays is a planned guild expense with no mark on the member.
 
 ## Notices (2.0)
 * Important messages go to **Notices** instead of only chat; a **short chat line is kept** as well.

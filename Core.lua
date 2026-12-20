@@ -9,7 +9,7 @@ _G.VaultManager = VM
 VM.PREFIX = "VMGR_V1"
 VM.VERSION = 9
 -- Development build marker: set to e.g. "1.6.0-dev.1 (date)" while testing, nil for releases
-VM.BUILD = "2.0.1-dev.6 (2026-12-20)"
+VM.BUILD = "2.0.1-dev.7 (2026-12-20)"
 VM.OFFICER_MAX_RANK_INDEX = 1
 -- Admin ranks (by index, never by name): 0 = Guild Master, 1 = the guild's built-in officer rank.
 -- Only admin ranks may change Vault Manager configuration (officer ranks, tab rules, guild reset).
@@ -2212,6 +2212,10 @@ SlashCmdList["VAULTMANAGER"] = function(msg)
     if cmd == "scan" then
         if VM.BankScanner then VM.BankScanner:ForceScan() end
         print("|cff00ccff[Vault Manager]|r Manual Guild Bank scan triggered.")
+    elseif cmd == "price" then
+        local id = tonumber((msg or ""):match("item:(%d+)") or args[2])
+        local link = (msg or ""):match("|c%x+|Hitem:.-|h|r")
+        for _, line in ipairs(VM.Prices and VM.Prices:Explain(id, link) or {}) do print("|cff00ccff[Vault Manager]|r " .. line) end
     elseif cmd == "diag" then
         local S = VM.BankScanner
         local p = function(k, v) print(string.format("  %s: |cffffff00%s|r", k, tostring(v))) end

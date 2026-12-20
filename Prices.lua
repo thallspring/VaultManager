@@ -87,13 +87,40 @@ function Prices:Describe(itemID, itemLink)
     if not id or id <= 0 then return nil end
     local p, at, src, by = self:GetBest(id, itemLink)
     if p then
-        if src == "own" then return "AH price: your auction addon, " .. AgeText(at) end
-        return string.format("AH price: shared by %s, %s", VM:NormalizeName(by or "?"), AgeText(at))
+        if src == "own" then return string.format("AH price %s: your auction addon, %s", VM:FormatMoneyPlain(p), AgeText(at)) end
+        local line = string.format("AH price %s: shared by %s, %s", VM:FormatMoneyPlain(p), VM:NormalizeName(by or "?"), AgeText(at))
+        -- Own addon has another (older) price: show it too, so a difference is visible
+        local own, ownAt = self:GetOwn(id, itemLink)
+        if own and own ~= p then
+            line = line .. string.format("\nYour auction addon: %s, %s", VM:FormatMoneyPlain(own), AgeText(ownAt))
+        end
+        return line
     end
     if VM.GetItemVendorPrice and VM:GetItemVendorPrice(id) then
         return "|cffff8844No AH price in the guild: vendor price used|r"
     end
     return nil
+end
+
+-- /vm price <item>: every price known for an item and which one is used
+function Prices:Explain(itemID, itemLink)
+    local id = tonumber(itemID)
+    if not id or id <= 0 then return { "Usage: /vm price <item link or item ID>" } end
+    local lines = { string.format("Prices for item %d:", id) }
+    local own, ownAt = self:GetOwn(id, itemLink)
+    lines[#lines + 1] = own and string.format("  Your auction addon: %s, %s", VM:FormatMoneyPlain(own), AgeText(ownAt))
+        or "  Your auction addon: none"
+    local s = self:GetShared(id)
+    lines[#lines + 1] = s and string.format("  Shared: %s by %s, %s", VM:FormatMoneyPlain(s.p), VM:NormalizeName(s.by or "?"), AgeText(s.at))
+        or "  Shared: none"
+    local p, _, src = self:GetBest(id, itemLink)
+    if p then
+        lines[#lines + 1] = string.format("  Used: %s (%s, the newest wins)", VM:FormatMoneyPlain(p), src == "own" and "your addon" or "shared")
+    else
+        local v = VM.GetItemVendorPrice and VM:GetItemVendorPrice(id)
+        lines[#lines + 1] = "  Used: " .. (v and (VM:FormatMoneyPlain(v) .. " (vendor price)") or "none")
+    end
+    return lines
 end
 
 -- Cached through VM:GetItemAHPrice (vault rows ask this on every refresh)

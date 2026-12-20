@@ -169,4 +169,27 @@ end
 check("Newest first includes deposits in time order", posD1 and posW2 and posD1 < posW2)
 VM.db.uiPrefs.ledgerView = nil
 VM.UI:RefreshLedger()
+
+-- Prices: tooltip and /vm price show the shared price and the own addon's price side by side
+local srvNow = (GetServerTime and GetServerTime()) or time()
+VM.db.sharedPrices[19146] = { p = 19000, at = srvNow + 100, by = "Raidboss Lead" }
+local origOwn = VM.LookupOwnAHPrice
+VM.LookupOwnAHPrice = function(id) if id == 19146 then return 34544 end end
+VM:InvalidatePriceCache()
+local desc = VM.Prices:Describe(19146) or ""
+check("tooltip names the shared price and the own addon's price", desc:find("Raidboss") and desc:find("Your auction addon") ~= nil)
+M.prints = {}
+SlashCmdList["VAULTMANAGER"]("price " .. M.items[19146].link)
+local all = table.concat(M.prints, "\n")
+check("/vm price lists own, shared and used price", all:find("Your auction addon") and all:find("Shared:") and all:find("Used:") ~= nil)
+VM.LookupOwnAHPrice = origOwn
+VM:InvalidatePriceCache()
+
+-- Assign: the total is entered in whole gold
+VM.UI:OpenAssignModal({ itemID = 14047, itemLink = M.items[14047].link, link = M.items[14047].link, name = "Runecloth", count = 20, ahPrice = 0 }, 1)
+local am = _G["VaultManagerAssignModal"]
+am.priceBox:SetText("7")
+am.priceBox:GetScript("OnTextChanged")(am.priceBox)
+check("assign total in gold", am.totalLbl:GetText():find("^= 7") ~= nil or am.totalLbl:GetText():find("70000") ~= nil)
+am:Hide()
 M.dumpErrors("final")

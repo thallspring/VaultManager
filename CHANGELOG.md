@@ -12,6 +12,8 @@ All notable changes to **Vault Manager** will be documented in this file.
 - Shift-click an item in the Vault, on the Requests tab or in the Ledger to link it in chat (the chat box opens if needed); Ctrl-click previews it.
 
 ### Changed
+- Officers enter the total in *Assign* in whole gold instead of copper.
+- The item tooltip in the Vault shows the AH price that is used, and your own auction addon's price next to it when a member's shared price wins. `/vm price <item>` lists every price known for an item and which one is used.
 - Simpler main window. The tabs are now called *Vault*, *Requests*, *Guild Needs*, *Ledger*, *Ranking*, *Roster* and *Settings*.
 - Members see their own requests first on the Requests tab; requests of other members are collected in one closed section at the bottom.
 - Officers see only the next step on a request (for example Approve, Withdraw, Fulfill or Paid) plus Cancel or Reject. Less common actions (Complete by hand, Return to bank, Guild pays, Refund, Write off debt, CoD came back) are under the small *...* button. *Approve + Withdraw* only shows while the Guild Bank is open.

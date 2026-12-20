@@ -1548,9 +1548,10 @@ function UI:CreateAssignModal()
 
     local priceLbl = assignModalFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     priceLbl:SetPoint("TOPLEFT", 12, -140)
-    priceLbl:SetText("Total (Copper):")
+    priceLbl:SetText("Total (Gold):")
 
-    local priceBox = CreateModernEditBox(assignModalFrame, 100, 24, true)
+    -- Whole gold only (the guild never charges less than 1g steps)
+    local priceBox = CreateModernEditBox(assignModalFrame, 70, 24, true)
     priceBox:SetPoint("TOPLEFT", 92, -136)
     assignModalFrame.priceBox = priceBox
 
@@ -1576,12 +1577,11 @@ function UI:CreateAssignModal()
             STATE.selectedAssignItem.ahPrice
         )
         local totalP = VM:CalculateMemberTotalPrice(effPrice, qty, rule)
-        priceBox:SetText(tostring(totalP))
-        totalLbl:SetText("= " .. VM:FormatMoney(totalP))
+        priceBox:SetText(tostring(math.floor((totalP + 5000) / 10000)))
     end)
 
     priceBox:SetScript("OnTextChanged", function()
-        local totalP = tonumber(priceBox:GetText()) or 0
+        local totalP = (tonumber(priceBox:GetText()) or 0) * 10000
         totalLbl:SetText("= " .. VM:FormatMoney(totalP))
     end)
 
@@ -1595,7 +1595,7 @@ function UI:CreateAssignModal()
         local item = STATE.selectedAssignItem
         if not item then return end
         local qty = math.max(1, tonumber(qtyBox:GetText()) or 1)
-        local totalP = tonumber(priceBox:GetText()) or 0
+        local totalP = math.floor(tonumber(priceBox:GetText()) or 0) * 10000
         local unitP = (qty > 0) and math.floor(totalP / qty) or totalP
         local recipNorm = VM:NormalizeName(STATE.selectedAssignRecipient)
         local mainName = VM:GetMainFor(recipNorm)
@@ -1660,8 +1660,8 @@ function UI:OpenAssignModal(item, tabIndex)
     local effPrice = VM:GetEffectiveLivePrice(item.itemID, item.itemLink or item.link, item.ahPrice)
     local totalCharged = VM:CalculateMemberTotalPrice(effPrice, 1, rule)
 
-    assignModalFrame.priceBox:SetText(tostring(totalCharged))
-    assignModalFrame.totalLbl:SetText("= " .. VM:FormatMoney(totalCharged))
+    assignModalFrame.priceBox:SetText(tostring(math.floor((totalCharged + 5000) / 10000)))
+    assignModalFrame.totalLbl:SetText("= " .. VM:FormatMoney(math.floor((totalCharged + 5000) / 10000) * 10000))
     assignModalFrame.payCb:SetChecked(totalCharged > 0)
 
     assignModalFrame:Show()

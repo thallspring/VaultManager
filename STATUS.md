@@ -4,7 +4,7 @@ Updated 2026-12-19. Read this together with `CLAUDE.md` (how we work) and `DECIS
 
 ## Versions
 * **Released:** `v2.0.0` (2026-12-19; the user pushes the tag). `main` = 2.0.0.
-* **`develop`:** `2.0.1-dev.1`. `.toc` stays at 2.0.0 until the next release. CHANGELOG section `## [2.0.1] - Unreleased`.
+* **`develop`:** `2.0.1-dev.2` (dev.2: Notices window sized to its content, Open Vault Manager button; untested in game). `.toc` stays at 2.0.0 until the next release. CHANGELOG section `## [2.0.1] - Unreleased`.
 * 2.0.0 contains: shared guild AH prices (dev.1), the Notices window (dev.2), popups only in rest areas plus the popups/indicator setting (dev.3), the window split into For you / Officer to-do / News with an officer popup setting (dev.4), task checks on changes instead of a short timer and withdrawals that wait for the bank log (dev.5), member price per item set by officers (dev.6), header scan age on the server clock in one line (dev.7), held member payments matched across first-word and full officer names (dev.8, confirmed in game), stale open requests closed from the Ledger (dev.9), the popup taint fix and "no pay popup without gold" (from 1.6.7-dev.2).
 * Dev.12-16 (manual Complete, duplicate entries, split stacks, mail full name, delivery copies) were released untested in game except Complete on approved requests.
 

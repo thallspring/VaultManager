@@ -76,4 +76,25 @@ check("request approval becomes a notice", #N:GetList() == 1 and N:GetList()[1].
 check("/vm notices toggles the window", (function()
     N:Hide(); SlashCmdList["VAULTMANAGER"]("notices"); return frameShown()
 end)())
+-- Window height follows the content, capped below half the screen
+UIParent.GetHeight = function() return 768 end
+N:Clear(); N:Hide(); N:Show()
+local small = _G.VaultManagerNoticeFrame.fitHeight
+check("one notice gives a small window", small ~= nil and small < 250)
+for i = 1, 40 do VM:Notify("Many " .. i, { key = "many" .. i, noPopup = true }) end
+N:Hide(); N:Show()
+local big = _G.VaultManagerNoticeFrame.fitHeight
+check("many notices grow the window up to the cap", big > small and big <= math.floor(768 * 0.45))
+UIParent.GetHeight = function() return 100 end
+
+-- Open Vault Manager from the window
+VM.UI:Toggle(); if _G.VaultManagerMainFrame:IsShown() then VM.UI:Toggle() end
+N:Show(); N:OpenMain()
+check("Open Vault Manager opens the main window and closes notices", _G.VaultManagerMainFrame:IsShown() == true and not frameShown())
+N:Show(); N:OpenMain()
+check("Open Vault Manager keeps an open main window open", _G.VaultManagerMainFrame:IsShown() == true)
+VM.db.requests["RN2"] = { id = "RN2", status = "APPROVED", requester = me, itemName = "Runecloth", count = 5, createdAt = time() }
+N:InvalidateTasks()
+check("own approved request points to the Requests tab", N:GetMainTab() == 2)
+VM.db.requests["RN2"] = nil; N:InvalidateTasks()
 M.dumpErrors("final")

@@ -6,6 +6,13 @@ All notable changes to **Vault Manager** will be documented in this file.
 
 ## [2.0.1] - Unreleased
 
+### Changed
+- The Notices window now fits its size to the number of notices: small for a single line, growing with more notices up to a limit (it never covers more than about half the screen; longer lists scroll).
+- The hint at the bottom of the Notices window is one short line above the buttons.
+
+### Added
+- **Open Vault Manager** button in the Notices window. It opens the main window on the Requests tab when a request waits for you, on Guild Needs for Guild Needs tasks, and closes the Notices window.
+
 ## [2.0.0] - 2026-12-19
 
 ### Added

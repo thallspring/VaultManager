@@ -18,7 +18,9 @@ local MAX_NOTICES = 50
 local DEDUPE_SECONDS = 600     -- the same key within 10 minutes updates the notice instead of adding one
 local TASK_CHECK_SECONDS = 60   -- fallback check, only in rest areas (changes trigger RequestCheck)
 local CHECK_DEBOUNCE = 3
-local WIDTH, HEIGHT = 460, 330
+local WIDTH = 460
+local MIN_HEIGHT, MAX_HEIGHT = 170, 440   -- the window grows with its content up to MAX_HEIGHT, then scrolls
+local LIST_TOP = 40                      -- space above the list (title)
 
 local frame, rows = nil, {}
 local showPending, waitingForRest, wantShow = false, false, false
@@ -375,7 +377,7 @@ end
 local function Build()
     if frame then return frame end
     frame = CreateFrame("Frame", "VaultManagerNoticeFrame", UIParent, "BackdropTemplate")
-    frame:SetSize(WIDTH, HEIGHT)
+    frame:SetSize(WIDTH, MIN_HEIGHT)
     frame:SetPoint("TOP", UIParent, "TOP", 0, -140)
     frame:SetFrameStrata("DIALOG")
     frame:SetClampedToScreen(true)
@@ -396,7 +398,7 @@ local function Build()
 
     local scroll = CreateFrame("ScrollFrame", "VaultManagerNoticeScroll", frame, "UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT", 12, -40)
-    scroll:SetPoint("BOTTOMRIGHT", -32, 44)
+    scroll:SetPoint("BOTTOMRIGHT", -32, 80)
     local child = CreateFrame("Frame", nil, scroll)
     child:SetSize(WIDTH - 50, 10)
     scroll:SetScrollChild(child)
@@ -406,17 +408,21 @@ local function Build()
     frame.empty:SetPoint("CENTER", 0, 0)
     frame.empty:SetText("No notices.")
 
-    local ok = Button(frame, 90, "OK", function() N:Hide() end)
+    local ok = Button(frame, 70, "OK", function() N:Hide() end)
     ok:SetPoint("BOTTOMRIGHT", -12, 12)
     local clear = Button(frame, 90, "Clear news", function() N:Clear() end)
     clear:SetPoint("RIGHT", ok, "LEFT", -8, 0)
     frame.clearBtn = clear
+    local open = Button(frame, 150, "Open Vault Manager", function() N:OpenMain() end)
+    open:SetPoint("BOTTOMLEFT", 12, 12)
+    frame.openBtn = open
+    -- The hint gets its own line above the buttons, so it never wraps into three lines
     frame.hint = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    frame.hint:SetPoint("BOTTOMLEFT", 14, 12)
-    frame.hint:SetWidth(WIDTH - 230)
+    frame.hint:SetPoint("BOTTOMLEFT", 14, 44)
+    frame.hint:SetWidth(WIDTH - 28)
     frame.hint:SetJustifyH("LEFT")
     if frame.hint.SetWordWrap then frame.hint:SetWordWrap(true) end
-    frame.hint:SetText("When this window opens: Settings > Messages.\nOpen it again: Notices or /vm notices.")
+    frame.hint:SetText("Popups: Settings > Messages.  Open again: Notices button, Shift-click minimap or /vm notices.")
 
     -- Hide first: a new frame starts shown, and the first Hide must not mark notices read
     frame:Hide()
@@ -507,6 +513,60 @@ function N:Render()
     for i = n + 1, #rows do rows[i].time:Hide(); rows[i].text:Hide() end
     child:SetHeight(math.max(10, y))
     if n == 0 then frame.empty:Show() else frame.empty:Hide() end
+    self:FitHeight(y)
+end
+
+-- Size the window to its content: small for one or two lines, capped so it never covers half the screen
+function N:GetMaxHeight()
+    local screen = UIParent and UIParent.GetHeight and tonumber(UIParent:GetHeight())
+    local cap = MAX_HEIGHT
+    if screen and screen > 0 then cap = math.min(cap, math.floor(screen * 0.45)) end
+    return math.max(MIN_HEIGHT, cap)
+end
+
+function N:FitHeight(contentHeight)
+    if not frame then return end
+    local hintH = tonumber(frame.hint.GetStringHeight and frame.hint:GetStringHeight()) or 12
+    if hintH < 10 or hintH > 40 then hintH = 12 end
+    local bottom = 44 + hintH + 8              -- buttons + hint line + gap
+    if frame.scroll then
+        frame.scroll:ClearAllPoints()
+        frame.scroll:SetPoint("TOPLEFT", 12, -LIST_TOP)
+        frame.scroll:SetPoint("BOTTOMRIGHT", -32, bottom)
+    end
+    local h = LIST_TOP + math.max(30, tonumber(contentHeight) or 0) + 6 + bottom
+    h = math.max(MIN_HEIGHT, math.min(self:GetMaxHeight(), math.floor(h + 0.5)))
+    frame:SetHeight(h)
+    frame.fitHeight = h
+end
+
+-- Open the main window on the tab the open tasks point to (requests or Guild Needs)
+function N:GetMainTab()
+    local t = self:GetTasks()
+    local needs = false
+    for _, list in ipairs({ t.mine, t.officer }) do
+        for _, e in ipairs(list) do
+            local k = tostring(e.key or "")
+            if k == "debt" or k:find("^req:") or k == "o:pending" or k == "o:approved" or k == "o:prepared" then return 2 end
+            if k:find("^offer:") or k == "o:needs" then needs = true end
+        end
+    end
+    if needs then return 7 end
+    return nil
+end
+
+function N:OpenMain()
+    local UI = VM.UI
+    if not UI then return end
+    local tab = self:GetMainTab()
+    self:Hide()
+    if tab == 2 and UI.OpenToRequestsTab then
+        UI:OpenToRequestsTab()
+        return
+    end
+    local f = _G.VaultManagerMainFrame
+    if not (f and f.IsShown and f:IsShown()) and UI.Toggle then UI:Toggle() end
+    if tab and UI.SelectTab then UI:SelectTab(tab) end
 end
 
 function N:Show()

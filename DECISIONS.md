@@ -13,6 +13,9 @@ Decisions made with the user that still apply. Newest context first within each 
 * A changed item price applies to requests **not yet approved**; approved requests keep their locked price.
 * Default tab rule for the guild is 50% of AH (whole gold, min 1g); tab rules stay configurable per guild.
 
+## Guild expenses on requests (2.0.1)
+* Officers can mark an item request **Guild pays** (before approval or after delivery): the member owes 0g and the full value goes on GUILD; the officer **picks Raid or Member each time**. A *Paid* already recorded on that request is removed.
+
 ## Notices (2.0)
 * Important messages go to **Notices** instead of only chat; a **short chat line is kept** as well.
 * The **newest 50 notices are stored per character** (survive logout); the same message within 10 minutes replaces the earlier one.

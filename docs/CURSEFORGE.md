@@ -10,7 +10,7 @@ Built and tested on **WoW Forever** (client 1.60.1, Classic Era with Guild Banks
 
 ## Features
 
-### Vault & Requests
+### Vault
 - Browse the Guild Bank from anywhere, by tab and category, with search, AH value and the price you will pay.
 - Request items (up to 6 stacks) or gold with a reason and a category (Raid, Member, Tabs).
 - Stock that is requested or approved is reserved, so two members can't claim the same items.
@@ -58,7 +58,7 @@ Built and tested on **WoW Forever** (client 1.60.1, Classic Era with Guild Banks
   - **News:** updates shown once, then kept as history.
 - The window only pops up in cities and inns, never in combat or instances. You can switch popups off and use the indicator on the minimap button instead.
 
-### Roster & Mains
+### Roster
 - Link alts to mains, see levels and ranks, and sort or filter the roster.
 - Two-word character names are fully supported (bank logs often record only the first word).
 

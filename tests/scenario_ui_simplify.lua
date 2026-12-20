@@ -1,0 +1,109 @@
+-- Simpler UI: tab names, Scan Now only at the bank, members see their own requests first,
+-- request rows show the next step plus a "..." menu, one Add Entry button in the Ledger
+local M = dofile((arg[0]:match("^(.*[/\\])") or "") .. "wowmock.lua")
+local function say(...) io.write(table.concat({...}, " "), "\n") end
+local function check(label, cond) say(cond and "  OK  " or "  FAIL", label) end
+local VM = M.load(arg[1], { "Core.lua", "Prices.lua", "Notify.lua", "BankScanner.lua", "Comms.lua", "Ledger.lua", "Fulfillment.lua", "Delivery.lua", "Ranking.lua", "Minimap.lua", "UI.lua" })
+M.fire("ADDON_LOADED", "VaultManager"); M.fire("PLAYER_LOGIN"); M.fire("PLAYER_ENTERING_WORLD", true, false); M.advance(6)
+VM.db.epochAt = 0
+local me = VM:GetPlayerName()
+local link = M.items[19146].link
+local t = time() - 600
+VM.UI:Toggle(); M.advance(1)
+local main = _G["VaultManagerMainFrame"]
+
+-- 1) Tab names
+local names = {}
+for i = 1, 7 do names[i] = main.navButtons[i].label:GetText() end
+check("tab names are short", names[1] == "Vault" and names[5] == "Roster" and names[7] == "Guild Needs")
+
+-- 4) Scan Now only while the Guild Bank is open
+local vault = main.panels[1]
+VM.BankScanner.isBankOpen = true
+VM.UI:RefreshInventory()
+check("Scan Now shown at the open bank", vault.scanBtn:IsShown() == true)
+VM.BankScanner.isBankOpen = false
+GuildBankFrame:Hide()
+VM.UI:RefreshInventory()
+check("Scan Now hidden away from the bank", vault.scanBtn:IsShown() == false)
+
+-- Requests: one of mine, one of another member
+VM.db.requests.R_OWN = { id = "R_OWN", requester = "Mango Tidecaller", itemID = 19146, itemLink = link, itemName = "Devout Belt", count = 1, tab = 1,
+    status = "APPROVED", createdAt = t, updatedAt = t, approvedAt = t, approvedBy = me, quotedTotalPrice = 10000, priceMode = "PERCENT", pricePercent = 50 }
+VM.db.requests.R_OTHER = { id = "R_OTHER", requester = "Raidboss Lead", itemID = 14047, itemLink = M.items[14047].link, itemName = "Runecloth", count = 20, tab = 1,
+    status = "PENDING", createdAt = t, updatedAt = t, quotedTotalPrice = 10000, priceMode = "PERCENT", pricePercent = 50 }
+VM.Ledger:InvalidateRequestIndex()
+
+local req = main.panels[2]
+req.scroll.secHeaders = {}   -- mock: an unset field reads as a stub table
+local function headers()
+    local out = {}
+    for _, k in ipairs({ "PENDING", "APPROVED", "PREPARED", "UNPAID", "HISTORY", "OTHERS" }) do
+        local hdr = rawget(req.scroll.secHeaders, k)
+        if hdr and hdr:IsShown() == true then out[k] = true end
+    end
+    return out
+end
+local function rowFor(id)
+    for _, r in ipairs(req.scroll.rows) do if r:IsShown() == true and r.reqData and r.reqData.id == id then return r end end
+end
+local function shownButtons(row)
+    local out = {}
+    for _, b in ipairs(row.btns) do if b:IsShown() == true then out[#out + 1] = b.label:GetText() end end
+    return table.concat(out, ",")
+end
+
+-- 5) Officer: Approved row shows Withdraw + Cancel, the rest under "..."
+VM.UI:SelectTab(2); VM.UI:RefreshRequests()
+local h = headers()
+check("officer sees all sections, no Other Members", h.PENDING and h.APPROVED and not h.OTHERS)
+local row = rowFor("R_OWN")
+check("approved row: Withdraw and Cancel", row and shownButtons(row) == "Withdraw,Cancel")
+check("approved row: ... button with Complete and Guild pays", row and row.moreBtn:IsShown() == true and #row.moreSpecs == 2)
+local pend = rowFor("R_OTHER")
+check("pending row away from bank: Approve and Reject", pend and shownButtons(pend) == "Approve,Reject")
+-- "..." opens the menu; picking Guild pays shows the confirmation (no booking without it)
+row.moreBtn:GetScript("OnClick")(row.moreBtn)
+local menu = _G["VaultManagerChoiceMenu"]
+check("... opens the action menu", menu and menu:IsShown() == true)
+local gpIdx
+for i, s in ipairs(row.moreSpecs) do if s.key == "GUILD_PAYS" then gpIdx = i end end
+local shownPopup
+local origShow = StaticPopup_Show
+StaticPopup_Show = function(which) shownPopup = which; return {} end
+row.actionLockUntil = 0   -- mock: unknown fields are stub tables
+menu.buttons[gpIdx]:GetScript("OnClick")(menu.buttons[gpIdx])
+StaticPopup_Show = origShow
+check("menu action runs with its confirmation", shownPopup == "VAULTMANAGER_GUILD_PAYS")
+
+-- 2) Member: own requests first, others collapsed in one section
+M.playerRank = 3; M.playerName = "Mango"
+VM.UI:RefreshRequests()
+h = headers()
+check("member sees own request under Approved", h.APPROVED and rowFor("R_OWN") ~= nil)
+check("other member's request in Other Members' Requests (collapsed)", h.OTHERS and not h.PENDING and rowFor("R_OTHER") == nil)
+local ownRow = rowFor("R_OWN")
+check("member can cancel own request, no ... menu", ownRow and shownButtons(ownRow) == "Cancel" and ownRow.moreBtn:IsShown() == false)
+M.playerRank = 1; M.playerName = nil
+
+-- 7) Ledger: one Add Entry button; logging gold from a member through it
+local led = main.panels[3]
+VM.UI:SelectTab(3); VM.UI:RefreshLedger()
+check("Add Entry button for officers", led.addEntryBtn and led.officerBar:IsShown() == true)
+led.addEntryBtn:GetScript("OnClick")(led.addEntryBtn)
+local modal = _G["VaultManagerGuildExpenseModal"]
+check("Add Entry opens on Guild expense", modal:IsShown() == true and modal.mode == "EXPENSE" and modal.catButtons[1]:IsShown() == true and modal.donorBtn:IsShown() == false)
+modal.modeButtons[2]:GetScript("OnClick")(modal.modeButtons[2])
+check("switching to Gold from a member shows the donor picker", modal.donorBtn:IsShown() == true and modal.catButtons[1]:IsShown() == false)
+modal.goldBox:SetText("12")
+modal.saveBtn:GetScript("OnClick")(modal.saveBtn)
+check("no donor: nothing recorded, modal stays open", modal:IsShown() == true)
+modal.donor = "Mango Tidecaller"
+modal.saveBtn:GetScript("OnClick")(modal.saveBtn)
+local found
+for _, tx in pairs(VM.db.ledger) do
+    if tx.source == "MANUAL_GOLD" and tx.player == "Mango Tidecaller" then found = tx end
+end
+check("gold donation recorded for the member", found ~= nil and modal:IsShown() == false)
+
+M.dumpErrors("final")

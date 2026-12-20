@@ -37,6 +37,8 @@ Decisions made with the user that still apply. Newest context first within each 
 * Never write `dlg.data =` on Blizzard StaticPopups; pass data as the 4th argument of `StaticPopup_Show` (avoids taint / "blocked" errors). A test checks this.
 * An officer withdrawing their own request without enough gold in their bags gets no "pay now" popup, only a notice to pay later with *Paid*.
 * When another addon (e.g. EllesmereUI) has taken over the minimap button, Vault Manager does not move it; drag and *Reset Position* still force it.
+* **UI simplification (2.0.1):** tab names Vault, Requests, Guild Needs, Ledger, Ranking, Roster, Settings. Members see their own requests first, other members' requests in one closed section. Members do not see officer settings or guild configuration; sync/maintenance sits under a closed *Advanced* section. Request rows show only the next step plus Cancel/Reject; rare actions go under a "..." menu. *Scan Now* only at the open bank. Ledger: one *+ Add Entry* button; entry buttons (Reassign/Pair/X) on mouse-over, *Assign Member* stays visible.
+* Not chosen in the UI review (keep as is unless the user asks): one "..." per Vault row instead of Assign + %, removing *Expand All*, removing the role badge.
 
 ## Withdrawals
 * An officer at the bank never withdraws before the session's bank log is read; requests already taken out are completed from the log first.

@@ -49,13 +49,18 @@ check("closing member hides its rows", not panel.delivRow:IsShown())
 check("opening officer shows guild configuration", panel.adminSec:IsShown() and panel.tabRuleRows[1]:IsShown())
 VM.db.uiPrefs.settingsOpen = nil
 
--- Member: officer and guild sections dimmed
+-- Member: officer and guild sections hidden; Advanced (sync, maintenance) closed by default
 M.playerRank = 3; M.playerName = "Mango"
-local alphas = {}
-for _, sec in ipairs({ "officerSec", "adminSec" }) do
-    local f = panel[sec]
-    f.SetAlpha = function(selfF, a) alphas[sec] = a end
-end
+VM.db.uiPrefs.settingsOpen = { officer = true }
 VM.UI:RefreshSettings()
-check("officer section dimmed for members", (alphas.officerSec or 1) < 1 and (alphas.adminSec or 1) < 1)
+check("officer section hidden for members", not panel.officerSec:IsShown() and not panel.adminSec:IsShown())
+check("member section still shown", panel.memberSec:IsShown() and panel.delivRow:IsShown())
+check("advanced section closed by default", panel.advancedSec:IsShown() and not panel.syncRow:IsShown())
+VM.db.uiPrefs.settingsOpen = { advanced = true }
+VM.UI:RefreshSettings()
+check("opening advanced shows sync status", panel.syncRow:IsShown())
+M.playerRank = 1; M.playerName = "Officer"
+VM.db.uiPrefs.settingsOpen = nil
+VM.UI:RefreshSettings()
+check("officer section back for officers", panel.officerSec:IsShown())
 M.dumpErrors("final")

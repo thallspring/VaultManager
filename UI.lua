@@ -34,6 +34,7 @@ local STATE = {
         PREPARED = true,
         UNPAID = true,
         HISTORY = false,
+        OTHERS = false,
     },
     ledgerSearchQuery = "",
     ledgerLegacyExpanded = false,
@@ -48,8 +49,6 @@ local STATE = {
     selectedAssignGuildCat = nil,
     selectedAssignItem = nil,
     selectedAssignTab = 1,
-    manualLedgerDonor = "",
-    manualLedgerGuildCat = nil,
 }
 
 local THEME = {
@@ -850,7 +849,7 @@ end
 --------------------------------------------------------------------------------
 local TAB_HELP = {
     VAULT = {
-        title = "Vault & Requests — Help",
+        title = "Vault — Help",
         body =
             "|cff26a6f2Everyone|r\n" ..
             "• Shows what is in the Guild Bank, per bank tab and category. Data comes from the last scan by any member with the addon.\n" ..
@@ -876,7 +875,8 @@ local TAB_HELP = {
             "|cffffaa00Officers|r\n" ..
             "• |cff26a6f2Reassign|r moves an entry to another member or to the guild (e.g. raid loot deposited by a raider).\n" ..
             "• A deposit of the same item and amount someone withdrew earlier is paired automatically (any time later). |cffffd700Pair|r / |cffffd700Unpair|r does it by hand; an unpaired entry is never paired automatically again. |cffff5555X|r deletes an entry for the whole guild (it is not re-imported from the bank log).\n" ..
-            "• |cffffd700+ Expense|r logs a guild expense; |cff44dd77+ Log Gold|r logs gold given outside the bank.",
+            "• |cffffd700+ Add Entry|r logs a guild expense, or gold a member gave you outside the bank.\n" ..
+            "• The buttons on an entry (Reassign, Pair, X) appear when you move the mouse over it.",
     },
     RANKING = {
         title = "Ranking — Help",
@@ -890,7 +890,7 @@ local TAB_HELP = {
             "• Something looks wrong? Fix it in the Ledger with |cff26a6f2Reassign|r, |cffffd700Pair|r or delete.",
     },
     ROSTER = {
-        title = "Roster & Mains — Help",
+        title = "Roster — Help",
         body =
             "|cff26a6f2Everyone|r\n" ..
             "• Shows guild members grouped by rank, with their alts under the main character, and each character's level.\n" ..
@@ -1058,14 +1058,14 @@ function UI:CreateRequestsHelpModal()
         "• |cff999999HISTORY|r — Fulfilled, rejected, cancelled, or written off (pruned after 30 days).\n" ..
         "• |cffffd700Refund|r — The member put a delivered item back in the Guild Bank: the sale is cancelled (nets to 0g) and the paid amount is booked as refunded. Hand the gold back yourself.\n" ..
         "• |cffffaa00Paid — held by <officer>|r — The member paid; the officer who received the gold has not deposited it yet. Officers see the total per officer at the top (red after 3 days) and are offered a deposit when they open the Guild Bank.\n" ..
-        "|cff26a6f2Everyone|r — request items in Vault & Requests or gold with + Request Gold; cancel your own pending/approved requests; one request holds at most 6 stacks. You get a message when your request is approved, ready or sent.\n\n" ..
-        "|cffffaa00Officers|r — workflow (only the next step is active; finished steps turn green)\n" ..
-        "• |cff26a6f2Approve + Withdraw|r / |cff26a6f2Withdraw All|r — Approve and take out in one click, or take out every approved request in a row.\n" ..
+        "|cff26a6f2Everyone|r — request items in the Vault tab or gold with + Request Gold; cancel your own pending/approved requests; one request holds at most 6 stacks. You get a message when your request is approved, ready or sent.\n\n" ..
+        "|cffffaa00Officers|r — each request shows only its next step plus Cancel/Reject; less common actions are under |cff26a6f2...|r (hover an action for what it does)\n" ..
+        "• |cff26a6f2Approve + Withdraw|r / |cff26a6f2Withdraw All|r — At the open Guild Bank: approve and take out in one click, or take out every approved request in a row.\n" ..
         "• |cff26a6f2Withdraw|r — Takes the items/gold out of the Guild Bank (any tab) into your bags.\n" ..
         "• |cff26a6f2Fulfill|r — Fills the open Mail or Trade with all your prepared orders for that member. You click Send/Trade; after Send the next member is filled automatically.\n" ..
         "• |cff44dd77Complete|r — Automatic on Send / finished trade. Clicking it asks whether the member paid. On an approved request it marks a delivery made without Withdraw (by hand or on another PC).\n" ..
         "• |cffffaa00Awaiting CoD|r — Paid when the CoD money arrives in your mailbox; a returned mail puts the order back to PREPARED.\n" ..
-        "• |cffffd700Return|r — Puts the items/gold back in the Guild Bank; request goes back to APPROVED.\n" ..
+        "• |cffffd700Return to bank|r — Puts the items/gold back in the Guild Bank; request goes back to APPROVED.\n" ..
         "• |cffff5555Cancel|r — Cancels the request (items you keep are charged to you).\n" ..
         "• |cff44dd77Paid|r / |cffff5555Write Off|r — Settle an unpaid trade; write-offs are charged to GUILD (Member) and shown on the member.\n" ..
         "• |cffff5555Write Off|r (prepared) — If the officer holding an order left the guild."
@@ -1230,103 +1230,149 @@ end
 --------------------------------------------------------------------------------
 -- GUILD EXPENSE / OFFICER WRITE-OFF MODAL (LEDGER)
 --------------------------------------------------------------------------------
+-- Add Ledger Entry (officers): a guild expense, or gold a member gave outside the Guild Bank
 function UI:CreateGuildExpenseModal()
-    guildExpenseModalFrame = CreateFrame("Frame", "VaultManagerGuildExpenseModal", UIParent, "BackdropTemplate")
-    guildExpenseModalFrame:SetSize(380, 245)
-    guildExpenseModalFrame:SetPoint("CENTER")
-    guildExpenseModalFrame:SetFrameStrata("FULLSCREEN_DIALOG")
-    guildExpenseModalFrame:SetFrameLevel(200)
-    guildExpenseModalFrame:SetClampedToScreen(true)
-    guildExpenseModalFrame:SetMovable(true)
-    guildExpenseModalFrame:EnableMouse(true)
-    guildExpenseModalFrame:RegisterForDrag("LeftButton")
-    guildExpenseModalFrame:SetScript("OnDragStart", guildExpenseModalFrame.StartMoving)
-    guildExpenseModalFrame:SetScript("OnDragStop", guildExpenseModalFrame.StopMovingOrSizing)
-    ApplyModernBackdrop(guildExpenseModalFrame, THEME.bg, THEME.accent)
-    guildExpenseModalFrame:Hide()
+    local f = CreateFrame("Frame", "VaultManagerGuildExpenseModal", UIParent, "BackdropTemplate")
+    guildExpenseModalFrame = f
+    f:SetSize(390, 270)
+    f:SetPoint("CENTER")
+    f:SetFrameStrata("FULLSCREEN_DIALOG")
+    f:SetFrameLevel(200)
+    f:SetClampedToScreen(true)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    ApplyModernBackdrop(f, THEME.bg, THEME.accent)
+    f:Hide()
     table.insert(UISpecialFrames, "VaultManagerGuildExpenseModal")
 
-    local title = guildExpenseModalFrame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     title:SetPoint("TOPLEFT", 14, -12)
-    title:SetText("|cff26a6f2Log Guild Expense / Write-Off|r")
+    title:SetText("|cff26a6f2Add Ledger Entry|r")
 
-    local closeBtn = CreateModernButton(guildExpenseModalFrame, 22, 22, "X", THEME.red)
+    local closeBtn = CreateModernButton(f, 22, 22, "X", THEME.red)
     closeBtn:SetPoint("TOPRIGHT", -10, -10)
-    closeBtn:SetScript("OnClick", function() guildExpenseModalFrame:Hide() end)
+    closeBtn:SetScript("OnClick", function() f:Hide() end)
 
-    local desc = guildExpenseModalFrame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    desc:SetPoint("TOPLEFT", 14, -34)
-    desc:SetWidth(350)
+    -- Kind of entry
+    f.mode = "EXPENSE"
+    f.modeButtons = {}
+    local modeDefs = {
+        { key = "EXPENSE", label = "Guild expense", w = 120 },
+        { key = "GOLD", label = "Gold from a member", w = 140 },
+    }
+    local mx = 14
+    for i, m in ipairs(modeDefs) do
+        local b = CreateModernButton(f, m.w, 22, m.label)
+        b:SetPoint("TOPLEFT", mx, -38)
+        b.modeKey = m.key
+        b:SetScript("OnClick", function(selfBtn)
+            f.mode = selfBtn.modeKey
+            f:UpdateMode()
+        end)
+        f.modeButtons[i] = b
+        mx = mx + m.w + 6
+    end
+
+    local desc = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    desc:SetPoint("TOPLEFT", 14, -68)
+    desc:SetWidth(360)
     desc:SetJustifyH("LEFT")
-    desc:SetText("Records a guild-level expense or adjustment directly under GUILD BANK / OPERATIONS.")
+    f.desc = desc
 
-    local catLbl = guildExpenseModalFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    catLbl:SetPoint("TOPLEFT", 14, -74)
+    -- Expense: category
+    local catLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    catLbl:SetPoint("TOPLEFT", 14, -104)
     catLbl:SetText("Category:")
+    f.catLbl = catLbl
 
-    guildExpenseModalFrame.selectedCat = "MEMBER"
-    guildExpenseModalFrame.catButtons = {}
+    f.selectedCat = "MEMBER"
+    f.catButtons = {}
     local catDefs = {
         { key = "RAID", label = "Raid" },
         { key = "MEMBER", label = "Member" },
         { key = "TABS", label = "Tabs" },
     }
-    local function UpdateExpCatButtons()
-        for _, cBtn in ipairs(guildExpenseModalFrame.catButtons) do
-            if cBtn.catKey == guildExpenseModalFrame.selectedCat then
-                cBtn.customBg = { 0.15, 0.28, 0.42, 1 }
-                cBtn:SetBackdropColor(0.15, 0.28, 0.42, 1)
-                SetButtonAccent(cBtn, THEME.accent)
-                cBtn.label:SetTextColor(1, 0.85, 0.2)
-            else
-                cBtn.customBg = nil
-                cBtn:SetBackdropColor(THEME.btnBg[1], THEME.btnBg[2], THEME.btnBg[3], 1)
-                SetButtonAccent(cBtn, THEME.border)
-                cBtn.label:SetTextColor(0.75, 0.75, 0.75)
-            end
+    local function StyleChoice(btn, selected)
+        if selected then
+            btn.customBg = { 0.15, 0.28, 0.42, 1 }
+            btn:SetBackdropColor(0.15, 0.28, 0.42, 1)
+            SetButtonAccent(btn, THEME.accent)
+            btn.label:SetTextColor(1, 0.85, 0.2)
+        else
+            btn.customBg = nil
+            btn:SetBackdropColor(THEME.btnBg[1], THEME.btnBg[2], THEME.btnBg[3], 1)
+            SetButtonAccent(btn, THEME.border)
+            btn.label:SetTextColor(0.75, 0.75, 0.75)
         end
     end
-    guildExpenseModalFrame.UpdateCatButtons = UpdateExpCatButtons
-
+    local function UpdateExpCatButtons()
+        for _, cBtn in ipairs(f.catButtons) do StyleChoice(cBtn, cBtn.catKey == f.selectedCat) end
+    end
+    f.UpdateCatButtons = UpdateExpCatButtons
     for i, c in ipairs(catDefs) do
-        local b = CreateModernButton(guildExpenseModalFrame, 72, 22, c.label)
-        b:SetPoint("TOPLEFT", 80 + (i - 1) * 78, -70)
+        local b = CreateModernButton(f, 72, 22, c.label)
+        b:SetPoint("TOPLEFT", 80 + (i - 1) * 78, -100)
         b.catKey = c.key
         b:SetScript("OnClick", function(selfBtn)
-            guildExpenseModalFrame.selectedCat = selfBtn.catKey
+            f.selectedCat = selfBtn.catKey
             UpdateExpCatButtons()
         end)
-        guildExpenseModalFrame.catButtons[i] = b
+        f.catButtons[i] = b
     end
     UpdateExpCatButtons()
 
-    local amtLbl = guildExpenseModalFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    amtLbl:SetPoint("TOPLEFT", 14, -108)
+    -- Gold: who gave it
+    local donorLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    donorLbl:SetPoint("TOPLEFT", 14, -104)
+    donorLbl:SetText("From:")
+    f.donorLbl = donorLbl
+    local donorBtn = CreateModernDropdown(f, 180, 22, "Pick member...")
+    donorBtn:SetPoint("TOPLEFT", 80, -100)
+    donorBtn:SetScript("OnClick", function(btn)
+        UI:OpenRosterPicker(btn, false, function(chosen, guildCat)
+            f.donor = chosen
+            f.donorCat = guildCat
+            if chosen == "GUILD" then
+                local lbl = (VM.Ledger and VM.Ledger:GetGuildCategoryLabel(guildCat)) or "Member"
+                btn:SetText("|cff26a6f2[Guild-" .. lbl .. "]|r")
+            else
+                btn:SetText(chosen)
+            end
+        end, true)
+    end)
+    f.donorBtn = donorBtn
+
+    local amtLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    amtLbl:SetPoint("TOPLEFT", 14, -138)
     amtLbl:SetText("Amount:")
 
-    local goldBox = CreateModernEditBox(guildExpenseModalFrame, 74, 24, true)
-    goldBox:SetPoint("TOPLEFT", 80, -104)
-    guildExpenseModalFrame.goldBox = goldBox
+    local goldBox = CreateModernEditBox(f, 74, 24, true)
+    goldBox:SetPoint("TOPLEFT", 80, -134)
+    f.goldBox = goldBox
 
-    local goldUnit = guildExpenseModalFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    local goldUnit = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     goldUnit:SetPoint("LEFT", goldBox, "RIGHT", 6, 0)
     goldUnit:SetText("|cffffd700Gold|r")
 
-    local silverBox = CreateModernEditBox(guildExpenseModalFrame, 46, 24, true)
+    local silverBox = CreateModernEditBox(f, 46, 24, true)
     silverBox:SetPoint("LEFT", goldUnit, "RIGHT", 14, 0)
     silverBox:SetMaxLetters(2)
-    guildExpenseModalFrame.silverBox = silverBox
+    f.silverBox = silverBox
 
-    local silverUnit = guildExpenseModalFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    local silverUnit = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     silverUnit:SetPoint("LEFT", silverBox, "RIGHT", 6, 0)
     silverUnit:SetText("|cffc0c0c0Silver|r")
 
-    local noteLbl = guildExpenseModalFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    noteLbl:SetPoint("TOPLEFT", 14, -144)
+    local noteLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    noteLbl:SetPoint("TOPLEFT", 14, -174)
     noteLbl:SetText("Note:")
+    f.noteLbl = noteLbl
 
-    local noteBox = CreateModernEditBox(guildExpenseModalFrame, 280, 24, false)
-    noteBox:SetPoint("TOPLEFT", 80, -140)
+    local noteBox = CreateModernEditBox(f, 280, 24, false)
+    noteBox:SetPoint("TOPLEFT", 80, -170)
     noteBox:SetMaxLetters(100)
     noteBox.placeholder = noteBox:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     noteBox.placeholder:SetPoint("LEFT", 6, 0)
@@ -1334,43 +1380,75 @@ function UI:CreateGuildExpenseModal()
     noteBox:SetScript("OnTextChanged", function(eb)
         if eb:GetText() == "" then eb.placeholder:Show() else eb.placeholder:Hide() end
     end)
-    guildExpenseModalFrame.noteBox = noteBox
+    f.noteBox = noteBox
 
-    local saveBtn = CreateModernButton(guildExpenseModalFrame, 130, 26, "Record Expense", THEME.accent)
+    local saveBtn = CreateModernButton(f, 130, 26, "Record Expense", THEME.accent)
     saveBtn:SetPoint("BOTTOMRIGHT", -14, 12)
+    f.saveBtn = saveBtn
     saveBtn:SetScript("OnClick", function()
         if not VM:IsOfficer() then return end
         local g = tonumber(goldBox:GetText()) or 0
         local s = tonumber(silverBox:GetText()) or 0
         if s > 99 then s = 99 end
         local copper = (g * 10000) + (s * 100)
-        local note = strtrim(noteBox:GetText() or "")
         if copper <= 0 then
             VM:Print("|cffff4444Please enter an amount greater than 0.|r")
             return
         end
-        VM.Ledger:RecordGuildExpense(copper, guildExpenseModalFrame.selectedCat, note)
-        VM:Print(string.format("Logged %s under GUILD (%s).",
-            VM:FormatMoney(copper), VM.Ledger:GetGuildCategoryLabel(guildExpenseModalFrame.selectedCat) or "Member"))
-        guildExpenseModalFrame:Hide()
+        if f.mode == "GOLD" then
+            if type(f.donor) ~= "string" or f.donor == "" then
+                VM:Print("|cffff4444Pick who gave the gold first.|r")
+                return
+            end
+            local cat = (type(f.donorCat) == "string") and f.donorCat or nil
+            VM.Ledger:RecordGoldDeposit(f.donor, copper, "MANUAL_GOLD", nil, nil, nil, nil, cat)
+            VM:Print(string.format("Logged %s donated by |cffffff00%s|r.", VM:FormatMoney(copper), f.donor))
+        else
+            local note = strtrim(noteBox:GetText() or "")
+            VM.Ledger:RecordGuildExpense(copper, f.selectedCat, note)
+            VM:Print(string.format("Logged %s under GUILD (%s).",
+                VM:FormatMoney(copper), VM.Ledger:GetGuildCategoryLabel(f.selectedCat) or "Member"))
+        end
+        f:Hide()
+        UI:RefreshLedger()
     end)
 
-    local cancelBtn = CreateModernButton(guildExpenseModalFrame, 84, 26, "Cancel")
+    local cancelBtn = CreateModernButton(f, 84, 26, "Cancel")
     cancelBtn:SetPoint("RIGHT", saveBtn, "LEFT", -8, 0)
-    cancelBtn:SetScript("OnClick", function() guildExpenseModalFrame:Hide() end)
+    cancelBtn:SetScript("OnClick", function() f:Hide() end)
+
+    function f:UpdateMode()
+        local gold = (self.mode == "GOLD")
+        for _, b in ipairs(self.modeButtons) do StyleChoice(b, b.modeKey == self.mode) end
+        self.desc:SetText(gold
+            and "Gold a member gave an officer outside the Guild Bank. It counts as their donation."
+            or "A guild expense or adjustment, booked under GUILD BANK / OPERATIONS.")
+        self.catLbl:SetShown(not gold)
+        for _, b in ipairs(self.catButtons) do b:SetShown(not gold) end
+        self.donorLbl:SetShown(gold)
+        self.donorBtn:SetShown(gold)
+        self.noteLbl:SetShown(not gold)
+        self.noteBox:SetShown(not gold)
+        self.saveBtn:SetText(gold and "Record Donation" or "Record Expense")
+    end
 end
 
-function UI:OpenGuildExpenseModal()
+function UI:OpenGuildExpenseModal(mode)
     if not VM:IsOfficer() then return end
     if not guildExpenseModalFrame then self:CreateGuildExpenseModal() end
-    guildExpenseModalFrame.selectedCat = "MEMBER"
-    if guildExpenseModalFrame.UpdateCatButtons then guildExpenseModalFrame.UpdateCatButtons() end
-    guildExpenseModalFrame.goldBox:SetText("")
-    guildExpenseModalFrame.silverBox:SetText("")
-    guildExpenseModalFrame.noteBox:SetText("")
-    guildExpenseModalFrame.noteBox.placeholder:Show()
-    guildExpenseModalFrame:Show()
-    guildExpenseModalFrame.goldBox:SetFocus()
+    local f = guildExpenseModalFrame
+    f.mode = (mode == "GOLD") and "GOLD" or "EXPENSE"
+    f.selectedCat = "MEMBER"
+    f.donor, f.donorCat = nil, nil
+    f.donorBtn:SetText("Pick member...")
+    if f.UpdateCatButtons then f.UpdateCatButtons() end
+    f.goldBox:SetText("")
+    f.silverBox:SetText("")
+    f.noteBox:SetText("")
+    f.noteBox.placeholder:Show()
+    f:UpdateMode()
+    f:Show()
+    f.goldBox:SetFocus()
 end
 
 --------------------------------------------------------------------------------
@@ -2219,7 +2297,7 @@ function UI:CreateMainFrame()
     end)
     scanHover:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-    local tabNames = { "Vault & Requests", "Requests", "Ledger", "Ranking", "Roster & Mains", "Settings", "Guild Needs" }
+    local tabNames = { "Vault", "Requests", "Ledger", "Ranking", "Roster", "Settings", "Guild Needs" }
     -- Panel index -> position in the nav bar (Guild Needs sits next to Requests)
     local NAV_POS = { 1, 2, 4, 5, 6, 7, 3 }
     mainFrame.navButtons = {}
@@ -2296,6 +2374,17 @@ function UI:BuildInventoryPanel(panel)
     local bankValBtn = CreateModernButton(panel, 145, 24, "Bank Value: 0g (v)", THEME.accent)
     AttachHelp(bankValBtn, "Total worth of the Guild Bank (gold plus items at current AH prices). Click for a breakdown per tab.")
     bankValBtn:SetPoint("TOPRIGHT", scanBtn, "TOPLEFT", -6, 0)
+    -- Scan Now only does something at the open Guild Bank: show it only then
+    panel.UpdateScanButton = function()
+        local open = IsBankCurrentlyOpen() and true or false
+        scanBtn:SetShown(open)
+        bankValBtn:ClearAllPoints()
+        if open then
+            bankValBtn:SetPoint("TOPRIGHT", scanBtn, "TOPLEFT", -6, 0)
+        else
+            bankValBtn:SetPoint("TOPRIGHT", -10, -8)
+        end
+    end
     bankValBtn:SetScript("OnClick", function()
         if not bankValDropdownFrame then UI:CreateBankValDropdown() end
         local wealth = VM:CalculateBankWealth()
@@ -2330,7 +2419,12 @@ function UI:BuildInventoryPanel(panel)
     ruleBannerBtn:SetScript("OnEnter", function(selfBtn)
         selfBtn.text:SetTextColor(1, 1, 1)
         GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
-        GameTooltip:SetText(VM:IsOfficer() and "Click to configure Tab Rules in Settings" or "Click to view Tab Rules in Settings")
+        if VM:IsOfficer() then
+            GameTooltip:SetText("Click to configure Tab Rules in Settings")
+        else
+            GameTooltip:SetText("What you pay from this tab", 1, 1, 1)
+            GameTooltip:AddLine("Free-for-All: nothing. % of AH: that share of the auction price (min 1g). Locked: no requests. Officers can give single items their own price.", 0.9, 0.9, 0.9, true)
+        end
         GameTooltip:Show()
     end)
     ruleBannerBtn:SetScript("OnLeave", function(selfBtn)
@@ -2338,6 +2432,7 @@ function UI:BuildInventoryPanel(panel)
         GameTooltip:Hide()
     end)
     ruleBannerBtn:SetScript("OnClick", function()
+        if not VM:IsOfficer() then return end
         GameTooltip:Hide()
         UI:SelectTab(6)
     end)
@@ -2798,6 +2893,7 @@ function UI:RefreshInventory()
     if not mainFrame or not mainFrame.panels or not mainFrame.panels[1] then return end
     local panel = mainFrame.panels[1]
     if not panel or not panel.scroll or not panel.bankTabButtons then return end
+    if panel.UpdateScanButton then panel.UpdateScanButton() end
     local inv = VM.db and VM.db.inventory
     if not inv or not inv.tabs then return end
 
@@ -3059,6 +3155,8 @@ local REQ_SECTIONS = {
     { key = "PREPARED", title = "Prepared — Withdrawn & Awaiting Delivery", color = "|cff44dd77" },
     { key = "UNPAID", title = "Unpaid & Awaiting Payment", color = "|cffff5555" },
     { key = "HISTORY", title = "History — Fulfilled, Rejected & Written Off", color = "|cff999999" },
+    -- Members only: requests of other members, collapsed below their own
+    { key = "OTHERS", title = "Other Members' Requests", color = "|cff8899aa" },
 }
 
 function UI:BuildRequestsPanel(panel)
@@ -3177,6 +3275,11 @@ local function CreateRequestRow(content)
     end
     for i = 1, 6 do AttachBtnTooltip(row.btns[i]) end
 
+    -- "..." holds the less common actions of a request (filled per state in RefreshRequests)
+    row.moreBtn = CreateModernButton(row, 26, 22, "...", THEME.border)
+    row.moreBtn:Hide()
+    AttachBtnTooltip(row.moreBtn)
+
     row:SetScript("OnEnter", function(selfRow)
         selfRow:SetBackdropColor(THEME.rowHover[1], THEME.rowHover[2], THEME.rowHover[3], 1)
         local r = selfRow.reqData
@@ -3282,6 +3385,18 @@ local function CreateRequestRow(content)
         end)
     end
 
+    row.moreBtn:SetScript("OnClick", function(selfBtn)
+        local opts = {}
+        for _, spec in ipairs(row.moreSpecs or {}) do
+            opts[#opts + 1] = { key = spec.key, label = spec.label, tip = spec.tip }
+        end
+        if #opts == 0 then return end
+        GameTooltip:Hide()
+        UI:OpenChoiceMenu(selfBtn, opts, nil, function(key)
+            ExecuteAction(key, row.reqData)
+        end, 150)
+    end)
+
     return row
 end
 
@@ -3312,10 +3427,23 @@ function UI:RefreshRequests()
         PREPARED = {},
         UNPAID = {},
         HISTORY = {},
+        OTHERS = {},
     }
 
+    -- Members: own requests (any of their characters) first, everyone else's collapsed in one section
+    local viewerIsOfficer = VM:IsOfficer()
+    local viewer = VM:GetPlayerName()
+    local viewerMain = VM.GetMainFor and VM:GetMainFor(viewer) or viewer
+    local function IsViewersRequest(req)
+        if VM:IsSameCharacter(req.requester, viewer) then return true end
+        local rMain = VM.GetMainFor and VM:GetMainFor(req.requester) or nil
+        return rMain ~= nil and rMain ~= "" and viewerMain ~= nil and viewerMain ~= "" and VM:IsSameCharacter(rMain, viewerMain)
+    end
+
     for _, req in pairs(VM.db.requests or {}) do
-        if req.status == "PENDING" then
+        if not viewerIsOfficer and not IsViewersRequest(req) then
+            table.insert(buckets.OTHERS, req)
+        elseif req.status == "PENDING" then
             table.insert(buckets.PENDING, req)
         elseif req.status == "APPROVED" then
             table.insert(buckets.APPROVED, req)
@@ -3342,11 +3470,19 @@ function UI:RefreshRequests()
     table.sort(buckets.HISTORY, function(a, b)
         return (a.completedAt or a.updatedAt or a.createdAt or 0) > (b.completedAt or b.updatedAt or b.createdAt or 0)
     end)
+    table.sort(buckets.OTHERS, function(a, b)
+        return (a.updatedAt or a.completedAt or a.createdAt or 0) > (b.updatedAt or b.completedAt or b.createdAt or 0)
+    end)
 
     if panel.summaryText then
         local unpaidTxt = (#buckets.UNPAID > 0) and string.format("  |  |cffff5555Unpaid: %d|r", #buckets.UNPAID) or ""
-        panel.summaryText:SetText(string.format("|cffffcc33Pending: %d|r  |  |cff26a6f2Approved: %d|r  |  |cff44dd77Prepared: %d|r%s  |  |cff888888History: %d|r",
-            #buckets.PENDING, #buckets.APPROVED, #buckets.PREPARED, unpaidTxt, #buckets.HISTORY))
+        if viewerIsOfficer then
+            panel.summaryText:SetText(string.format("|cffffcc33Pending: %d|r  |  |cff26a6f2Approved: %d|r  |  |cff44dd77Prepared: %d|r%s  |  |cff888888History: %d|r",
+                #buckets.PENDING, #buckets.APPROVED, #buckets.PREPARED, unpaidTxt, #buckets.HISTORY))
+        else
+            local open = #buckets.PENDING + #buckets.APPROVED + #buckets.PREPARED
+            panel.summaryText:SetText(string.format("|cff26a6f2Your open requests: %d|r%s", open, unpaidTxt))
+        end
     end
 
     panel.visibleSections = {}
@@ -3633,18 +3769,23 @@ function UI:RefreshRequests()
                         b.actionKey = nil
                         b.tooltipText = nil
                     end
+                    row.moreBtn:Hide()
 
+                    -- Only the next step (and Cancel/Reject) gets its own button; rare actions go under "..."
                     local specs = {}
-                    local function AddBtn(label, key, state, accent, tip, width)
-                        table.insert(specs, { label = label, key = key, state = state, accent = accent, tip = tip, width = width })
+                    local function AddBtn(label, key, state, accent, tip, width, more)
+                        table.insert(specs, { label = label, key = key, state = state, accent = accent, tip = tip, width = width, more = more })
                     end
+                    local MORE = true
                     local isOwnReq = VM:IsSameCharacter(req.requester, me)
                     local deliverHint = req.isGoldRequest and "gold" or "items"
 
                     if req.status == "PENDING" then
                         if isOff then
                             AddBtn("Approve", "APPROVE", "active", THEME.green, "Approve request, lock the price and reserve stock in the Vault.")
-                            AddBtn("Approve + Withdraw", "APPROVE_WITHDRAW", "active", THEME.accent, "Approve and immediately withdraw it from the open Guild Bank.", 116)
+                            if IsBankCurrentlyOpen() then
+                                AddBtn("Approve + Withdraw", "APPROVE_WITHDRAW", "active", THEME.accent, "Approve and immediately withdraw it from the open Guild Bank.", 116)
+                            end
                             AddBtn("Reject", "REJECT", "active", THEME.red, "Decline this pending request.")
                         elseif isOwnReq then
                             AddBtn("Cancel", "CANCEL_OWN", "active", THEME.red, "Cancel your request.")
@@ -3660,9 +3801,10 @@ function UI:RefreshRequests()
                                 AddBtn("Withdraw", "WITHDRAW", "active", THEME.accent,
                                     string.format("Withdraw the %s from the Guild Bank into your bags (switches to the right tab automatically).", deliverHint))
                             end
-                            AddBtn("Fulfill", "FULFILL", "disabled", THEME.accent, "Withdraw first.")
-                            AddBtn("Complete", "COMPLETE", claim and "disabled" or "active", THEME.green,
-                                "Already delivered without Withdraw here (taken from the bank by hand, or handled on another PC whose update never arrived)? Click to mark it delivered; you will be asked whether it was paid.")
+                            if not claim then
+                                AddBtn("Complete (delivered)", "COMPLETE", "active", THEME.green,
+                                    "Already delivered without Withdraw here (taken from the bank by hand, or handled on another PC whose update never arrived)? Mark it delivered; you will be asked whether it was paid.", nil, MORE)
+                            end
                             AddBtn("Cancel", "CANCEL", "active", THEME.red, "Cancel this approved request and release reserved stock.")
                         elseif isOwnReq then
                             AddBtn("Cancel", "CANCEL_OWN", "active", THEME.red, "Cancel your request.")
@@ -3673,41 +3815,62 @@ function UI:RefreshRequests()
                             AddBtn("Release", "RELEASE", "active", THEME.border, "Return this order to APPROVED (if the items were put back in the bank).")
                         elseif IsSameOfficerName(req.preparedBy, me) then
                             local started = VM.Fulfillment.fulfillStarted[req.id]
-                            AddBtn("Withdraw", "WITHDRAW", "done", THEME.green, "Withdrawn from the Guild Bank.")
-                            AddBtn("Fulfill", "FULFILL", started and "done" or "active", THEME.accent,
-                                "Fill the open Mail or Trade window with ALL your prepared orders for this member (you click Send / Trade yourself).")
-                            AddBtn("Complete", "COMPLETE", "active", THEME.green,
-                                started and "Completes automatically when sent/traded. Click only if you delivered another way (you will be asked whether it was paid)."
-                                or "Completes automatically when the mail is sent or the trade finishes. Click to mark it delivered by hand (you will be asked whether it was paid).")
-                            AddBtn("Return", "RETURN", "active", THEME.gold, "Put the items/gold back in the Guild Bank and set the request back to APPROVED.")
-                            AddBtn("Cancel", "CANCEL", "active", THEME.red, "Cancel the request. Items you keep are charged to you — use Return to put them back.")
+                            local fillTip = "Fill the open Mail or Trade window with ALL your prepared orders for this member (you click Send / Trade yourself)."
+                            if started then
+                                AddBtn("Complete", "COMPLETE", "active", THEME.green,
+                                    "Completes automatically when sent/traded. Click only if you delivered another way (you will be asked whether it was paid).")
+                            else
+                                AddBtn("Fulfill", "FULFILL", "active", THEME.accent, fillTip)
+                                AddBtn("Complete (delivered)", "COMPLETE", "active", THEME.green,
+                                    "Completes automatically when the mail is sent or the trade finishes. Use this to mark it delivered by hand (you will be asked whether it was paid).", nil, MORE)
+                            end
+                            AddBtn("Return to bank", "RETURN", "active", THEME.gold, "Put the items/gold back in the Guild Bank and set the request back to APPROVED.", nil, MORE)
+                            AddBtn("Cancel request", "CANCEL", "active", THEME.red, "Cancel the request. Items you keep are charged to you — use Return to bank to put them back.", nil, MORE)
                         else
-                            local tip = "Prepared by " .. tostring(req.preparedBy or "?")
-                            AddBtn("Withdraw", "WITHDRAW", "done", THEME.green, tip)
-                            AddBtn("Fulfill", "FULFILL", "disabled", THEME.accent, tip)
-                            AddBtn("Complete", "COMPLETE", "disabled", THEME.green, tip)
+                            local tip = "Withdrawn by " .. tostring(req.preparedBy or "?") .. ", who delivers it."
+                            AddBtn("Prepared", "FULFILL", "disabled", THEME.accent, tip, 70)
                         end
                     elseif req.status == "FULFILLED" and owed > 0 and isOff then
                         if req.completedMethod == "MAIL" then
                             AddBtn("Paid", "DEBT_PAID", "active", THEME.green, "The CoD money arrived (recorded automatically when it shows up in your mailbox).")
-                            AddBtn("Returned", "COD_RETURNED", "active", THEME.gold, "The CoD mail came back unpaid: the request goes back to PREPARED with you and the charge is reversed.")
+                            AddBtn("CoD came back", "COD_RETURNED", "active", THEME.gold, "The CoD mail came back unpaid: the request goes back to PREPARED with you and the charge is reversed.", nil, MORE)
                         else
                             AddBtn("Paid", "DEBT_PAID", "active", THEME.green, "The member paid the outstanding amount to you (recorded as their payment).")
-                            AddBtn("Write Off", "DEBT_WRITEOFF", "active", THEME.red, "Write off the unpaid amount: charged to GUILD (Member), shown as unpaid on the member in the Ledger.")
+                            AddBtn("Write off debt", "DEBT_WRITEOFF", "active", THEME.red, "Write off the unpaid amount: charged to GUILD (Member), shown as unpaid on the member in the Ledger.", nil, MORE)
                         end
                     end
                     -- Guild pays: officers book the whole value as a guild expense (raid supplies and the like)
                     if isOff and VM.Fulfillment:CanSetGuildPays(req) then
                         AddBtn("Guild pays", "GUILD_PAYS", "active", THEME.gold,
-                            "The guild pays for this: the member owes nothing and the full value is booked on GUILD (Raid or Member). A payment already recorded here is removed.", 72)
+                            "The guild pays for this: the member owes nothing and the full value is booked on GUILD (Raid or Member). A payment already recorded here is removed.", 72, MORE)
                     end
                     -- Refund: the member brought the item back (offered on delivered item requests)
                     if req.status == "FULFILLED" and isOff and not req.isGoldRequest and VM.Fulfillment:GetRefundInfo(req, custodyByReq, chargeIdx) then
                         AddBtn("Refund", "REFUND", "active", THEME.gold,
-                            "The member put the item back in the Guild Bank: give them their gold back and cancel the sale. The returned item and the sale then net to 0g.", 62)
+                            "The member put the item back in the Guild Bank: give them their gold back and cancel the sale. The returned item and the sale then net to 0g.", 62, MORE)
                     end
 
+                    local shown, moreSpecs = {}, {}
+                    for _, spec in ipairs(specs) do
+                        if spec.more then
+                            if spec.state == "active" then moreSpecs[#moreSpecs + 1] = spec end
+                        elseif spec.state ~= "done" then
+                            shown[#shown + 1] = spec
+                        end
+                    end
+                    specs = shown
+                    row.moreSpecs = moreSpecs
+
                     local x = 728
+                    if #moreSpecs > 0 then
+                        local names = {}
+                        for _, spec in ipairs(moreSpecs) do names[#names + 1] = spec.label end
+                        row.moreBtn:ClearAllPoints()
+                        row.moreBtn:SetPoint("RIGHT", row, "LEFT", x, 0)
+                        row.moreBtn.tooltipText = "More actions: " .. table.concat(names, ", ")
+                        row.moreBtn:Show()
+                        x = x - 30
+                    end
                     for i = #specs, 1, -1 do
                         local spec = specs[i]
                         local b = row.btns[i]
@@ -3723,7 +3886,7 @@ function UI:RefreshRequests()
                         b:Show()
                         x = x - (w + 4)
                     end
-                    local textWidth = (#specs > 0) and (x - 14) or 710
+                    local textWidth = (x < 728) and (x - 14) or 710
 
                     row.info:SetWidth(textWidth)
                     row.meta:SetWidth(textWidth)
@@ -3777,64 +3940,18 @@ function UI:BuildLedgerPanel(panel)
     end)
     panel.exportBtn = exportBtn
 
-    -- Officer tools container (shown/hidden dynamically in RefreshLedger)
+    -- Officer tools (shown/hidden in RefreshLedger): one button for manual entries
     local officerBar = CreateFrame("Frame", nil, topBar)
-    officerBar:SetSize(344, 24)
+    officerBar:SetSize(110, 24)
     officerBar:SetPoint("RIGHT", 0, 0)
 
-    local expenseBtn = CreateModernButton(officerBar, 76, 22, "+ Expense", THEME.gold)
-    expenseBtn:SetPoint("LEFT", 0, 0)
-    expenseBtn:SetScript("OnClick", function()
+    local addEntryBtn = CreateModernButton(officerBar, 110, 22, "+ Add Entry", THEME.gold)
+    addEntryBtn:SetPoint("RIGHT", 0, 0)
+    addEntryBtn:SetScript("OnClick", function()
         UI:OpenGuildExpenseModal()
     end)
-    expenseBtn:HookScript("OnEnter", function(selfBtn)
-        GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
-        GameTooltip:SetText("Log a guild expense or write-off under GUILD (Raid / Member / Tabs)")
-        GameTooltip:Show()
-    end)
-    expenseBtn:HookScript("OnLeave", function() GameTooltip:Hide() end)
-
-    local memberBtn = CreateModernDropdown(officerBar, 126, 22, "Donor...")
-    memberBtn:SetPoint("LEFT", expenseBtn, "RIGHT", 6, 0)
-    memberBtn:SetScript("OnClick", function(btn)
-        UI:OpenRosterPicker(btn, false, function(chosen, guildCat)
-            STATE.manualLedgerDonor = chosen
-            STATE.manualLedgerGuildCat = guildCat
-            if chosen == "GUILD" then
-                local catLbl = (VM.Ledger and VM.Ledger:GetGuildCategoryLabel(guildCat)) or "Member"
-                btn:SetText("|cff26a6f2[Guild-" .. catLbl .. "]|r")
-            else
-                btn:SetText(chosen)
-            end
-        end, true)
-    end)
-    panel.donorBtn = memberBtn
-
-    local goldBox = CreateModernEditBox(officerBar, 48, 22, true)
-    goldBox:SetPoint("LEFT", memberBtn, "RIGHT", 4, 0)
-    goldBox.placeholder = goldBox:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    goldBox.placeholder:SetPoint("LEFT", 6, 0)
-    goldBox.placeholder:SetText("Gold")
-    goldBox:SetScript("OnTextChanged", function(eb)
-        if eb:GetText() == "" then eb.placeholder:Show() else eb.placeholder:Hide() end
-    end)
-    panel.goldBox = goldBox
-
-    local addGoldBtn = CreateModernButton(officerBar, 80, 22, "+ Log Gold", THEME.green)
-    addGoldBtn:SetPoint("LEFT", goldBox, "RIGHT", 4, 0)
-    addGoldBtn:SetScript("OnClick", function()
-        if not VM:IsOfficer() then return end
-        local g = tonumber(goldBox:GetText()) or 0
-        if STATE.manualLedgerDonor ~= "" and g > 0 then
-            VM.Ledger:RecordGoldDeposit(STATE.manualLedgerDonor, g * 10000, "MANUAL_GOLD", nil, nil, nil, nil, STATE.manualLedgerGuildCat)
-            VM:Print(string.format("Logged %dg donated by |cffffff00%s|r.", g, STATE.manualLedgerDonor))
-            goldBox:SetText("")
-            STATE.manualLedgerDonor = ""
-            STATE.manualLedgerGuildCat = nil
-            memberBtn:SetText("Donor...")
-            UI:RefreshLedger()
-        end
-    end)
+    AttachHelp(addEntryBtn, "Log a guild expense (Raid / Member / Tabs), or gold a member gave you outside the Guild Bank.")
+    panel.addEntryBtn = addEntryBtn
     panel.officerBar = officerBar
 
     -- Row 2: Recessed Filter Strip
@@ -3942,8 +4059,16 @@ local function CreateLedgerRow(content)
     end)
     row.pairBtn:HookScript("OnLeave", function() GameTooltip:Hide() end)
 
+    -- Officer buttons on an entry (Reassign, Pair, X) only show while the mouse is over the row
+    row.SetHoverButtonsShown = function(selfRow, show)
+        for _, b in ipairs(selfRow.hoverBtns or {}) do b:SetShown(show) end
+    end
+    local function HideHoverButtonsIfLeft()
+        if not (row.IsMouseOver and row:IsMouseOver() == true) then row:SetHoverButtonsShown(false) end
+    end
     row:SetScript("OnEnter", function(selfRow)
         selfRow:SetBackdropColor(THEME.rowHover[1], THEME.rowHover[2], THEME.rowHover[3], 1)
+        selfRow:SetHoverButtonsShown(true)
         local tx = selfRow.txData
         if tx and selfRow.showItemTooltip then
             ShowItemTooltip(selfRow, tx.itemLink, tx.itemID, tx.itemName, tx)
@@ -3952,10 +4077,14 @@ local function CreateLedgerRow(content)
     row:SetScript("OnLeave", function(selfRow)
         local bg = selfRow.baseBg or THEME.rowOdd
         selfRow:SetBackdropColor(bg[1], bg[2], bg[3], bg[4])
+        HideHoverButtonsIfLeft()
         if selfRow.showItemTooltip then
             HideItemTooltip()
         end
     end)
+    for _, b in ipairs({ row.actionBtn, row.deleteBtn, row.pairBtn }) do
+        b:HookScript("OnLeave", HideHoverButtonsIfLeft)
+    end
 
     row.expandBtn:SetScript("OnClick", function()
         if row.groupMainKey then
@@ -4117,6 +4246,7 @@ function UI:RefreshLedger()
         header.expandBtn:Show()
         header.expandBtn:SetText(isExpanded and "-" or "+")
         header.subText:Hide()
+        header.hoverBtns = nil
         header.actionBtn:Hide()
         header.deleteBtn:Hide()
         header.pairBtn:Hide()
@@ -4184,6 +4314,7 @@ function UI:RefreshLedger()
                     sub.donatedText:Hide()
                     sub.receivedText:Hide()
                     sub.subText:Show()
+                    sub.hoverBtns = nil
                     sub.actionBtn:Hide()
                     sub.deleteBtn:Hide()
                     sub.pairBtn:Hide()
@@ -4294,22 +4425,29 @@ function UI:RefreshLedger()
                     end
 
                     local rightEdge = -8
+                    local hoverBtns = {}
                     if showDelete then
                         sub.deleteBtn:Show()
+                        hoverBtns[#hoverBtns + 1] = sub.deleteBtn
                         rightEdge = -32
                     end
                     if showPair then
                         sub.pairBtn:ClearAllPoints()
                         sub.pairBtn:SetPoint("RIGHT", rightEdge, 0)
                         sub.pairBtn:Show()
+                        hoverBtns[#hoverBtns + 1] = sub.pairBtn
                         rightEdge = rightEdge - 56
                     end
                     if showAction then
                         sub.actionBtn:ClearAllPoints()
                         sub.actionBtn:SetPoint("RIGHT", rightEdge, 0)
                         sub.actionBtn:Show()
+                        -- Unattributed entries are a to-do: Assign Member stays visible
+                        if sub.actionMode ~= "ASSIGN_UNATTRIBUTED" then hoverBtns[#hoverBtns + 1] = sub.actionBtn end
                         rightEdge = rightEdge - 112
                     end
+                    sub.hoverBtns = hoverBtns
+                    sub:SetHoverButtonsShown(sub.IsMouseOver and sub:IsMouseOver() == true)
                     sub.subText:SetWidth(math.max(300, 690 + rightEdge))
 
                     y = y + 25
@@ -5271,7 +5409,7 @@ end
 local SET_ROW_W = 716
 
 -- Shared choice menu used by the dropdowns in Settings
-function UI:OpenChoiceMenu(anchor, options, current, onSelect)
+function UI:OpenChoiceMenu(anchor, options, current, onSelect, minWidth)
     if not choiceMenuFrame then
         choiceMenuFrame = CreateFrame("Frame", "VaultManagerChoiceMenu", UIParent, "BackdropTemplate")
         choiceMenuFrame:SetFrameStrata("FULLSCREEN_DIALOG")
@@ -5288,7 +5426,7 @@ function UI:OpenChoiceMenu(anchor, options, current, onSelect)
         return
     end
     m.anchor = anchor
-    local width = math.max(anchor:GetWidth() or 120, 120)
+    local width = math.max(anchor:GetWidth() or 120, minWidth or 120)
     for _, b in ipairs(m.buttons) do b:Hide() end
     for i, opt in ipairs(options) do
         local b = m.buttons[i]
@@ -5299,16 +5437,28 @@ function UI:OpenChoiceMenu(anchor, options, current, onSelect)
             b.label:SetPoint("LEFT", 6, 0)
             b.label:SetPoint("RIGHT", -6, 0)
             b.label:SetJustifyH("LEFT")
-            b:SetScript("OnEnter", function(selfBtn) selfBtn:SetBackdropColor(THEME.rowHover[1], THEME.rowHover[2], THEME.rowHover[3], 1) end)
-            b:SetScript("OnLeave", function(selfBtn) selfBtn:SetBackdropColor(THEME.rowOdd[1], THEME.rowOdd[2], THEME.rowOdd[3], THEME.rowOdd[4]) end)
+            b:SetScript("OnEnter", function(selfBtn)
+                selfBtn:SetBackdropColor(THEME.rowHover[1], THEME.rowHover[2], THEME.rowHover[3], 1)
+                if selfBtn.tip then
+                    GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
+                    GameTooltip:SetText(selfBtn.tip, 1, 1, 1, 1, true)
+                    GameTooltip:Show()
+                end
+            end)
+            b:SetScript("OnLeave", function(selfBtn)
+                selfBtn:SetBackdropColor(THEME.rowOdd[1], THEME.rowOdd[2], THEME.rowOdd[3], THEME.rowOdd[4])
+                if selfBtn.tip then GameTooltip:Hide() end
+            end)
             m.buttons[i] = b
         end
         b:SetSize(width - 8, 22)
         b:ClearAllPoints()
         b:SetPoint("TOPLEFT", 4, -4 - (i - 1) * 24)
         b.label:SetText((opt.key == current and "|cffffd700" or "|cffdddddd") .. opt.label .. "|r")
+        b.tip = opt.tip
         b:SetScript("OnClick", function()
             m:Hide()
+            if b.tip then GameTooltip:Hide() end
             if onSelect then onSelect(opt.key) end
         end)
         b:Show()
@@ -5328,7 +5478,7 @@ end
 
 -- Section title with a thin line under it
 -- Two collapsible sections (Member / Officer). Member starts open, Officer closed; remembered per player.
-local SECTION_DEFAULT_OPEN = { member = true, officer = false }
+local SECTION_DEFAULT_OPEN = { member = true, officer = false, advanced = false }
 local function IsSectionOpen(key)
     local open = GetUIPrefs().settingsOpen
     if open and open[key] ~= nil then return open[key] == true end
@@ -5579,10 +5729,22 @@ function UI:BuildSettingsPanel(panel)
     panel.delivRow = rDeliv
     table.insert(memItems, rDeliv)
 
-    table.insert(memItems, MakeGroupTitle(mem, "|cff26a6f2Sync & Diagnostics|r"))
-    local rSync = MakeSettingRow(mem, "Sync status", " ", 62)
+    panel.memberItems = memItems
+
+    ----------------------------------------------------------------------------
+    -- ADVANCED (everyone, closed by default): sync status and local maintenance
+    ----------------------------------------------------------------------------
+    local adv = CreateFrame("Frame", nil, content)
+    adv:SetSize(SET_ROW_W, 100)
+    panel.advancedSec = adv
+    MakeHeader(adv, "|cff8899aaAdvanced|r", "Sync status, versions and local fixes. Rarely needed.", "advanced")
+    local advItems = {}
+
+    table.insert(advItems, MakeGroupTitle(adv, "|cff26a6f2Sync & Diagnostics|r"))
+    local rSync = MakeSettingRow(adv, "Sync status", " ", 62)
     rSync.desc:SetWidth(440)
     panel.diagInfo = rSync.desc
+    panel.syncRow = rSync
     local requestSyncBtn = CreateModernButton(rSync, 140, 22, "Request Guild Sync", THEME.accent)
     requestSyncBtn:SetPoint("TOPRIGHT", -10, -8)
     requestSyncBtn:SetScript("OnClick", function()
@@ -5603,10 +5765,10 @@ function UI:BuildSettingsPanel(panel)
     versionsBtn:SetPoint("TOPRIGHT", requestSyncBtn, "BOTTOMRIGHT", 0, -4)
     versionsBtn:SetScript("OnClick", function() UI:ShowSyncStatus() end)
     AttachHelp(versionsBtn, "Shows which guild members run Vault Manager, which version, and whether their data was up to date when they last reported.")
-    table.insert(memItems, rSync)
+    table.insert(advItems, rSync)
 
-    table.insert(memItems, MakeGroupTitle(mem, "|cff26a6f2Local Maintenance|r"))
-    local rResetPos = MakeSettingRow(mem, "Window position", "Move the window and the minimap button back to their default place and size.")
+    table.insert(advItems, MakeGroupTitle(adv, "|cff26a6f2Local Maintenance|r"))
+    local rResetPos = MakeSettingRow(adv, "Window position", "Move the window and the minimap button back to their default place and size.")
     local resetPosBtn = CreateModernButton(rResetPos, 110, 22, "Reset")
     resetPosBtn:SetPoint("RIGHT", -10, 0)
     resetPosBtn:SetScript("OnClick", function()
@@ -5617,9 +5779,9 @@ function UI:BuildSettingsPanel(panel)
         if VM.Minimap and VM.Minimap.ResetPosition then VM.Minimap:ResetPosition() end
         VM:Print("Window size/position and minimap button position reset.")
     end)
-    table.insert(memItems, rResetPos)
+    table.insert(advItems, rResetPos)
 
-    local rCache = MakeSettingRow(mem, "Local cache", "Only on your client: forget cached vault contents and requests and reload them from the guild. Ledger and rules are kept.")
+    local rCache = MakeSettingRow(adv, "Local cache", "Only on your client: forget cached vault contents and requests and reload them from the guild. Ledger and rules are kept.")
     local clearCacheBtn = CreateModernButton(rCache, 110, 22, "Clear", { 0.85, 0.35, 0.35, 1 })
     clearCacheBtn:SetPoint("RIGHT", -10, 0)
     clearCacheBtn:SetScript("OnClick", function()
@@ -5640,8 +5802,8 @@ function UI:BuildSettingsPanel(panel)
         if VM.UI then VM.UI:RefreshAll() end
     end)
     AttachHelp(clearCacheBtn, "Nothing is deleted for anyone else.")
-    table.insert(memItems, rCache)
-    panel.memberItems = memItems
+    table.insert(advItems, rCache)
+    panel.advancedItems = advItems
 
     ----------------------------------------------------------------------------
     -- OFFICER SETTINGS (dimmed and locked until you are an officer)
@@ -5835,7 +5997,8 @@ function UI:RefreshSettings()
             panel.officerStatus:SetText("|cffff8844Read-only: these settings are available to officers.|r")
         end
     end
-    panel.officerSec:SetAlpha(isOfficer and 1 or 0.45)
+    -- Members never see the officer parts; officers without the officer rank see Guild Configuration dimmed
+    panel.officerSec:SetAlpha(1)
     for _, cb in ipairs(panel.officerControls or {}) do
         if cb.SetEnabled then cb:SetEnabled(isOfficer) end
     end
@@ -5844,7 +6007,7 @@ function UI:RefreshSettings()
     if panel.autoMailCb then panel.autoMailCb:SetChecked(uiPrefs.autoFillNextMail ~= false) end
 
     -- Guild configuration
-    panel.adminSec:SetAlpha(isAdmin and 1 or 0.45)
+    panel.adminSec:SetAlpha((isAdmin or not isOfficer) and 1 or 0.45)
     if panel.adminNote then
         panel.adminNote:SetText(isAdmin and "Applies to the whole guild and is shared with every member automatically. Only the Guild Master and the guild's officer rank can change it."
             or "|cffff8844Locked: only the Guild Master and the guild's officer rank can change these settings.|r")
@@ -5916,28 +6079,38 @@ function UI:RefreshSettings()
     -- Two collapsible sections: Member, and Officer (incl. Guild Configuration)
     local memOpen = IsSectionOpen("member")
     local offOpen = IsSectionOpen("officer")
+    local advOpen = IsSectionOpen("advanced")
     UpdateSectionTitle(panel.memberSec)
     UpdateSectionTitle(panel.officerSec)
+    UpdateSectionTitle(panel.advancedSec)
     local memH = StackRows(panel.memberItems, 34, memOpen)
     panel.memberSec:SetHeight(memH)
-    local offH = StackRows(panel.officerItems, 34, offOpen)
+    local offH = StackRows(panel.officerItems, 34, offOpen and isOfficer)
     panel.officerSec:SetHeight(offH)
-    local admH = StackRows(panel.adminItems, 34, offOpen)
+    local admH = StackRows(panel.adminItems, 34, offOpen and isOfficer)
     panel.adminSec:SetHeight(admH)
-    panel.adminSec:SetShown(offOpen)
+    panel.officerSec:SetShown(isOfficer)
+    panel.adminSec:SetShown(offOpen and isOfficer)
+    local advH = StackRows(panel.advancedItems, 34, advOpen)
+    panel.advancedSec:SetHeight(advH)
 
     local top = 4
     panel.memberSec:ClearAllPoints()
     panel.memberSec:SetPoint("TOPLEFT", 6, -top)
     top = top + memH + 12
-    panel.officerSec:ClearAllPoints()
-    panel.officerSec:SetPoint("TOPLEFT", 6, -top)
-    top = top + offH + 12
-    if offOpen then
-        panel.adminSec:ClearAllPoints()
-        panel.adminSec:SetPoint("TOPLEFT", 6, -top)
-        top = top + admH + 10
+    if isOfficer then
+        panel.officerSec:ClearAllPoints()
+        panel.officerSec:SetPoint("TOPLEFT", 6, -top)
+        top = top + offH + 12
+        if offOpen then
+            panel.adminSec:ClearAllPoints()
+            panel.adminSec:SetPoint("TOPLEFT", 6, -top)
+            top = top + admH + 12
+        end
     end
+    panel.advancedSec:ClearAllPoints()
+    panel.advancedSec:SetPoint("TOPLEFT", 6, -top)
+    top = top + advH + 10
     panel.scroll.content:SetHeight(top)
 end
 
@@ -6401,6 +6574,8 @@ end
 --------------------------------------------------------------------------------
 function UI:UpdateScanStatusButton()
     if not mainFrame or not mainFrame.scanStatusBtn then return end
+    local vaultPanel = mainFrame.panels and mainFrame.panels[1]
+    if vaultPanel and vaultPanel.UpdateScanButton then vaultPanel.UpdateScanButton() end
     local btn = mainFrame.scanStatusBtn
     if VM.Comms and VM.Comms.GetSyncButtonStatus then
         local _, text, color, tooltip = VM.Comms:GetSyncButtonStatus()

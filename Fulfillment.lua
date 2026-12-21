@@ -858,6 +858,9 @@ function Fulfillment:GetOwedAmount(req, ignoreStatus)
     if expected <= 0 then return 0 end
     -- Item returned and the sale cancelled (Refund): nothing is owed any more
     if VM.Ledger and VM.Ledger.IsSaleCancelled and VM.Ledger:IsSaleCancelled(req.id) then return 0 end
+    -- The Ledger is the truth: without a request charge there is nothing to pay for (the withdrawal
+    -- was booked another way, e.g. as a direct withdrawal that was paired with its return)
+    if VM.Ledger and VM.Ledger.FindRequestCharge and not VM.Ledger:FindRequestCharge(req.id) then return 0 end
     local settled = (VM.Ledger and VM.Ledger.GetSettledForRequest) and VM.Ledger:GetSettledForRequest(req.id) or 0
     settled = settled + (twins.extra[req.id] or 0)
     return math.max(0, expected - settled)

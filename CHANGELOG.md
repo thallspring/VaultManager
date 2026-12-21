@@ -13,6 +13,7 @@ All notable changes to **Vault Manager** will be documented in this file.
 - Shift-click an item in the Vault, on the Requests tab or in the Ledger to link it in chat (the chat box opens if needed); Ctrl-click previews it.
 
 ### Fixed
+- A request could show a member as owing money although the Ledger never charged them for it (for example an item taken out and put back again). Only requests with a charge in the Ledger show a debt now.
 - Shared AH prices from auction addons that do not report how old their data is (TSM, Aux, Auctioneer) were treated as brand new and always won over newer prices from other members. They are now dated to that player's last visit at the auction house, and are only shared after such a visit.
 
 ### Changed

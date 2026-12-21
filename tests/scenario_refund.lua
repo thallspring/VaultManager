@@ -16,6 +16,7 @@ local function delivered(id, paid)
     VM.db.ledger["CH_" .. id] = { id = "CH_" .. id, type = "OUT", player = "Mango Tidecaller", rawSender = me, itemID = 19146, itemLink = link,
         itemName = "Devout Belt", count = 1, unitPriceAtTime = 100000, chargedTotalPrice = 50000, timestamp = t, updatedAt = t,
         source = "REQUEST", fulfillmentId = id, priceMode = "PERCENT", pricePercent = 50 }
+    VM.Ledger:InvalidateRequestIndex()
     if paid > 0 then VM.Ledger:RecordPayment("Mango Tidecaller", paid, me, "TRADE", nil, id) end
 end
 local function returnItem()

@@ -79,6 +79,11 @@ check("no officer rank section in Settings", _G["VaultManagerMainFrame"].panels[
 -- 6) Officer's own request is debt; Pay now records the payment and deposits it
 VM.SELF_DEBT_SINCE = 0
 local own = mk("O1", "FULFILLED", { requester = VM:GetPlayerName(), completedMethod = "BANK", completedAt = time() })
+check("own withdrawal without a Ledger charge owes nothing", VM.Fulfillment:GetOwedAmount(own) == 0)
+VM.db.ledger.CH_O1 = { id = "CH_O1", type = "OUT", player = VM:GetPlayerName(), rawSender = VM:GetPlayerName(), itemID = 19146, itemLink = link,
+    itemName = "Devout Belt", count = 1, unitPriceAtTime = 100000, chargedTotalPrice = 50000, timestamp = time(), updatedAt = time(),
+    source = "REQUEST", fulfillmentId = "O1" }
+VM.Ledger:InvalidateRequestIndex()
 check("own withdrawal is owed", VM.Fulfillment:GetOwedAmount(own) == 50000)
 local deposited = 0
 _G.DepositGuildBankMoney = function(c) deposited = deposited + c end

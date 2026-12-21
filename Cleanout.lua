@@ -170,6 +170,13 @@ function C:GetTabs()
     return tabs
 end
 
+-- Threshold in gold for the edit box: "5", "0.5"
+function C:FormatThreshold()
+    local g = self:GetThreshold() / 10000
+    if g == math.floor(g) then return tostring(g) end
+    return (string.format("%.2f", g):gsub("0+$", ""))
+end
+
 function C:SetThreshold(copper)
     copper = math.floor(tonumber(copper) or 0)
     if copper <= 0 or not VM.db then return end
@@ -623,20 +630,30 @@ function C:CreateFrame()
     title:SetPoint("TOPLEFT", 12, -12)
     title:SetText("|cff26a6f2Clean Out|r — items worth less than")
 
-    local thrBox = w.CreateModernEditBox(frame, 40, 20, true)
+    local thrBox = w.CreateModernEditBox(frame, 40, 20, false)
     thrBox:SetPoint("LEFT", title, "RIGHT", 6, 0)
     local gLbl = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     gLbl:SetPoint("LEFT", thrBox, "RIGHT", 4, 0)
     gLbl:SetText("g on the AH")
+    -- Read the value before ClearFocus: ClearFocus fires OnEditFocusLost at once, which rewrites the text
+    local function ApplyThreshold(selfBox)
+        local txt = tostring(selfBox:GetText() or ""):gsub(",", ".")
+        local g = tonumber(txt)
+        if g and g > 0 and math.floor(g * 10000) ~= C:GetThreshold() then
+            C:SetThreshold(g * 10000)
+            frame.selected = {}
+            frame.list = nil
+        end
+    end
     thrBox:SetScript("OnEnterPressed", function(selfBox)
+        ApplyThreshold(selfBox)
         selfBox:ClearFocus()
-        local g = tonumber(selfBox:GetText())
-        if g and g > 0 then C:SetThreshold(g * 10000) end
-        frame.selected = {}
         C:RefreshFrame()
     end)
     thrBox:SetScript("OnEditFocusLost", function(selfBox)
-        selfBox:SetText(tostring(math.floor(C:GetThreshold() / 10000)))
+        ApplyThreshold(selfBox)
+        selfBox:SetText(C:FormatThreshold())
+        C:RefreshFrame()
     end)
     frame.thrBox = thrBox
 
@@ -864,7 +881,7 @@ function C:RefreshFrame(keepList)
     local w = W()
     local THEME = w.THEME
     if not frame.thrBox:HasFocus() then
-        frame.thrBox:SetText(tostring(math.floor(self:GetThreshold() / 10000)))
+        frame.thrBox:SetText(self:FormatThreshold())
     end
     if not VM:IsOfficer() then frame:Hide() return end
     if not keepList or not frame.list then frame.list = self:GetCandidates() end

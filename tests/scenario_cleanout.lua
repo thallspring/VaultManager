@@ -126,6 +126,19 @@ check("unticking the last tab goes back to all tabs", VM.Cleanout:GetTabFilter()
 VM.db.inventory.tabs[2], VM.db.inventory.tabs[3] = nil, nil
 _G.GetNumGuildBankTabs = origTabs
 
+-- 7b) Threshold box: ClearFocus fires OnEditFocusLost right away (as in the game)
+do
+    local box = _G.VaultManagerCleanoutFrame.thrBox
+    box.ClearFocus = function(selfBox) local fn = selfBox:GetScript("OnEditFocusLost"); if fn then fn(selfBox) end end
+    box:SetText("5")
+    box:GetScript("OnEnterPressed")(box)
+    check("threshold 5g accepted", VM.Cleanout:GetThreshold() == 50000 and box:GetText() == "5")
+    box:SetText("0,5")
+    box:GetScript("OnEnterPressed")(box)
+    check("threshold 0.5g accepted", VM.Cleanout:GetThreshold() == 5000 and box:GetText() == "0.5")
+    VM.Cleanout:SetThreshold(10000)
+end
+
 -- 8) Members cannot use Clean Out
 local origOfficer = VM.IsOfficer
 _G.VaultManagerCleanoutFrame:Hide()

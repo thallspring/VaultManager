@@ -6,6 +6,12 @@ All notable changes to **Vault Manager** will be documented in this file.
 
 ## [2.0.2] - Unreleased
 
+### Added
+- **Clean Out** can be limited to one or several Guild Bank tabs (the *Tabs* button shows how many items each tab has), and *All* / *None* tick or untick the whole list.
+
+### Changed
+- Clean Out stays officers only: members never see the button, the window or the vendor button.
+
 ## [2.0.1] - 2026-12-21
 
 ### Added

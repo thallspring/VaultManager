@@ -2514,7 +2514,7 @@ function UI:BuildInventoryPanel(panel)
     -- Officers: clear items with no real value out of the bank (sold to a vendor)
     local cleanBtn = CreateModernButton(filterStrip, 70, 22, "Clean Out", THEME.accent)
     cleanBtn:SetPoint("RIGHT", panel.helpBtn or toggleAllBtn, "LEFT", -6, 0)
-    AttachHelp(cleanBtn, "Lists items worth less than 1g on the AH (adjustable). Take them out, sell them at a vendor and deposit the gold; it is booked on the guild.")
+    AttachHelp(cleanBtn, "Officers: lists items worth less than 1g on the AH (adjustable), on all tabs or the tabs you choose. Tick what should go, take it out, sell them at a vendor and deposit the gold; it is booked on the guild.")
     cleanBtn:SetScript("OnClick", function()
         if VM.Cleanout then VM.Cleanout:Toggle() end
     end)

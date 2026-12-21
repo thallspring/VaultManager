@@ -97,4 +97,40 @@ check("older own withdrawal untouched", VM.db.ledger.OLD.player ~= "GUILD")
 -- 6) Window builds without errors
 VM.Cleanout:Open(); M.advance(1)
 check("window opens", _G.VaultManagerCleanoutFrame ~= nil)
+
+-- 7) Tab choice: one tab, several tabs, all tabs
+local origTabs = _G.GetNumGuildBankTabs
+_G.GetNumGuildBankTabs = function() return 3 end
+VM.db.inventory.tabs[2] = { items = { { itemID = LINEN, count = 12, itemLink = M.items[LINEN].link, name = "Linen Cloth" } } }
+VM.db.inventory.tabs[3] = { items = { { itemID = JUNK, count = 2, itemLink = M.items[JUNK].link, name = "Rabbit's Foot" } } }
+local function tabsOf(l) local t = {} for _, c in ipairs(l) do t[c.tab] = true end return t end
+local allT = tabsOf(VM.Cleanout:GetCandidates())
+check("all tabs listed by default", allT[1] and allT[2] and allT[3] and VM.Cleanout:GetTabFilterLabel() == "All tabs")
+VM.Cleanout:SetTabFilter({ 2 })
+local oneT = tabsOf(VM.Cleanout:GetCandidates())
+check("one tab chosen lists only that tab", oneT[2] and not oneT[1] and not oneT[3])
+VM.Cleanout:ToggleTab(3)
+local twoT = tabsOf(VM.Cleanout:GetCandidates())
+check("two tabs chosen", twoT[2] and twoT[3] and not twoT[1] and VM.Cleanout:GetTabFilterLabel() == "2 tabs")
+check("tab counts ignore the choice", tabsOf(VM.Cleanout:GetCandidates(nil, true))[1] == true)
+VM.Cleanout:RefreshFrame(); VM.Cleanout:ToggleTabPicker(); VM.Cleanout:SelectAll(false); M.advance(1)
+local anySel = false
+for _, c in ipairs(VM.Cleanout:GetCandidates()) do if VM.Cleanout:IsSelected(c) then anySel = true end end
+check("None unticks everything", anySel == false)
+VM.Cleanout:SelectAll(true)
+local allSel = true
+for _, c in ipairs(VM.Cleanout:GetCandidates()) do if not VM.Cleanout:IsSelected(c) then allSel = false end end
+check("All ticks everything", allSel)
+VM.Cleanout:ToggleTab(2); VM.Cleanout:ToggleTab(3)
+check("unticking the last tab goes back to all tabs", VM.Cleanout:GetTabFilter() == nil)
+VM.db.inventory.tabs[2], VM.db.inventory.tabs[3] = nil, nil
+_G.GetNumGuildBankTabs = origTabs
+
+-- 8) Members cannot use Clean Out
+local origOfficer = VM.IsOfficer
+_G.VaultManagerCleanoutFrame:Hide()
+VM.IsOfficer = function() return false end
+VM.Cleanout:Toggle()
+check("member cannot open the window", _G.VaultManagerCleanoutFrame:IsShown() ~= true)
+VM.IsOfficer = origOfficer
 M.dumpErrors("final")

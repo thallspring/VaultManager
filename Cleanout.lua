@@ -117,6 +117,59 @@ function C:GetThreshold()
     return t
 end
 
+-- Tabs the officer chose to clean (uiPrefs.cleanoutTabs = { [tab] = true }); nil = all tabs
+function C:GetTabFilter()
+    local p = VM.db and VM.db.uiPrefs
+    local f = p and p.cleanoutTabs
+    if type(f) ~= "table" or next(f) == nil then return nil end
+    return f
+end
+
+function C:IsTabChosen(tab)
+    local f = self:GetTabFilter()
+    return f == nil or f[tonumber(tab)] == true
+end
+
+-- tabs: nil/empty = all tabs, else a list or set of tab numbers
+function C:SetTabFilter(tabs)
+    if not VM.db then return end
+    VM.db.uiPrefs = VM.db.uiPrefs or {}
+    local f = {}
+    for k, v in pairs(tabs or {}) do
+        local t = (v == true) and tonumber(k) or tonumber(v)
+        if t then f[t] = true end
+    end
+    VM.db.uiPrefs.cleanoutTabs = next(f) and f or nil
+end
+
+function C:ToggleTab(tab)
+    tab = tonumber(tab)
+    if not tab then return end
+    local cur = {}
+    local f = self:GetTabFilter()
+    if f then
+        for t in pairs(f) do cur[t] = true end
+        if cur[tab] then cur[tab] = nil else cur[tab] = true end
+    else
+        cur[tab] = true -- from "all tabs" to only this tab
+    end
+    self:SetTabFilter(cur)
+end
+
+-- Purchased tabs of the last vault scan, sorted
+function C:GetTabs()
+    local tabs = {}
+    local inv = VM.db and VM.db.inventory
+    for tabIdx, tabData in pairs((inv and inv.tabs) or {}) do
+        local t = tonumber(tabIdx)
+        if t and tabData and tabData.isPurchased ~= false and (not VM.IsTabPurchased or VM:IsTabPurchased(t)) then
+            table.insert(tabs, t)
+        end
+    end
+    table.sort(tabs)
+    return tabs
+end
+
 function C:SetThreshold(copper)
     copper = math.floor(tonumber(copper) or 0)
     if copper <= 0 or not VM.db then return end
@@ -172,7 +225,8 @@ end
 -- List of { key, tab, itemID, link, name, count, ahUnit, vendorUnit, defaultOn, noAH } from the last
 -- vault scan. Items with an AH price under the threshold are selected; grey items without an AH price
 -- too; other items without any AH price are listed but not selected. Items a vendor does not buy are left out.
-function C:GetCandidates(threshold)
+-- allTabs = true ignores the tab choice (used for the per-tab counts in the tab picker).
+function C:GetCandidates(threshold, allTabs)
     threshold = threshold or self:GetThreshold()
     local list = {}
     local inv = VM.db and VM.db.inventory
@@ -180,7 +234,8 @@ function C:GetCandidates(threshold)
     local reserved = self:GetReservedIDs()
     for tabIdx, tabData in pairs(inv.tabs) do
         local t = tonumber(tabIdx)
-        if t and tabData and tabData.items and tabData.isPurchased ~= false and (not VM.IsTabPurchased or VM:IsTabPurchased(t)) then
+        if t and tabData and tabData.items and tabData.isPurchased ~= false and (not VM.IsTabPurchased or VM:IsTabPurchased(t))
+            and (allTabs or self:IsTabChosen(t)) then
             for _, item in pairs(tabData.items) do
                 local id = tonumber(item.itemID)
                 local count = tonumber(item.count) or 0
@@ -378,7 +433,7 @@ end
 -- Sell at a vendor (only what Clean Out took out) and deposit the gold
 --------------------------------------------------------------------------------
 function C:Sell(onDone)
-    if self.selling then return end
+    if self.selling or not VM:IsOfficer() then return end
     if not self:IsMerchantOpen() then
         VM:Print("|cffffaa00Talk to a vendor first.|r")
         return
@@ -548,7 +603,7 @@ function C:CreateFrame()
     local w = W()
     local THEME = w.THEME
     frame = CreateFrame("Frame", "VaultManagerCleanoutFrame", UIParent, "BackdropTemplate")
-    frame:SetSize(520, 440)
+    frame:SetSize(520, 470)
     frame:SetPoint("CENTER")
     frame:SetFrameStrata("DIALOG")
     frame:SetFrameLevel(190)
@@ -595,7 +650,27 @@ function C:CreateFrame()
     sub:SetText("Take the selected items out, sell them at a vendor and deposit the gold. Everything is booked on the guild. Requested items and Guild Needs are not listed.")
     frame.sub = sub
 
-    frame.scroll = w.CreateScrollArea(frame, -64, 104)
+    -- Tab choice and select all / none
+    local tabLbl = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    tabLbl:SetPoint("TOPLEFT", 12, -70)
+    tabLbl:SetText("Tabs:")
+    local tabBtn = w.CreateModernButton(frame, 230, 22, "All tabs", THEME.accent)
+    tabBtn:SetPoint("LEFT", tabLbl, "RIGHT", 6, 0)
+    w.AttachHelp(tabBtn, "Choose which Guild Bank tabs to clean: one, several or all.")
+    tabBtn:SetScript("OnClick", function() C:ToggleTabPicker() end)
+    frame.tabBtn = tabBtn
+
+    local noneBtn = w.CreateModernButton(frame, 60, 22, "None", THEME.accent)
+    noneBtn:SetPoint("TOPRIGHT", -12, -66)
+    noneBtn:SetScript("OnClick", function() C:SelectAll(false) end)
+    local allBtn = w.CreateModernButton(frame, 60, 22, "All", THEME.accent)
+    allBtn:SetPoint("RIGHT", noneBtn, "LEFT", -6, 0)
+    allBtn:SetScript("OnClick", function() C:SelectAll(true) end)
+    local selLbl = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    selLbl:SetPoint("RIGHT", allBtn, "LEFT", -6, 0)
+    selLbl:SetText("Select:")
+
+    frame.scroll = w.CreateScrollArea(frame, -94, 104)
     frame.scroll.content:SetSize(480, 1)
 
     local summary = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -642,6 +717,93 @@ function C:CreateFrame()
     frame.hint = hint
 
     frame:SetScript("OnShow", function() C:RefreshFrame() end)
+    frame:SetScript("OnHide", function() if frame.picker then frame.picker:Hide() end end)
+end
+
+function C:SelectAll(on)
+    if not frame then return end
+    for _, c in ipairs(frame.list or {}) do frame.selected[c.key] = on and true or false end
+    self:RefreshFrame(true)
+end
+
+-- Label for the tab button: "All tabs", one tab name, or "3 tabs"
+function C:GetTabFilterLabel()
+    local f = self:GetTabFilter()
+    if not f then return "All tabs" end
+    local chosen = {}
+    for _, t in ipairs(self:GetTabs()) do
+        if f[t] then table.insert(chosen, t) end
+    end
+    if #chosen == 0 then return "All tabs" end
+    if #chosen == 1 then return (VM.GetTabDisplayName and VM:GetTabDisplayName(chosen[1])) or ("Tab " .. chosen[1]) end
+    return string.format("%d tabs", #chosen)
+end
+
+function C:ToggleTabPicker()
+    if not frame then return end
+    local w = W()
+    local THEME = w.THEME
+    local p = frame.picker
+    if p and p:IsShown() then p:Hide() return end
+    if not p then
+        p = CreateFrame("Frame", nil, frame, "BackdropTemplate")
+        p:SetFrameStrata("DIALOG")
+        p:SetFrameLevel(frame:GetFrameLevel() + 20)
+        p:EnableMouse(true)
+        w.ApplyModernBackdrop(p, THEME.bg, THEME.accent)
+        p.rows = {}
+        local allBtn = w.CreateModernButton(p, 100, 20, "All tabs", THEME.accent)
+        allBtn:SetPoint("BOTTOMLEFT", 8, 8)
+        allBtn:SetScript("OnClick", function()
+            C:SetTabFilter(nil)
+            frame.selected = {}
+            C:RefreshFrame()
+        end)
+        local doneBtn = w.CreateModernButton(p, 60, 20, "Done", THEME.green)
+        doneBtn:SetPoint("BOTTOMRIGHT", -8, 8)
+        doneBtn:SetScript("OnClick", function() p:Hide() end)
+        frame.picker = p
+    end
+    p:ClearAllPoints()
+    p:SetPoint("TOPLEFT", frame.tabBtn, "BOTTOMLEFT", 0, -2)
+    p:Show()
+    self:RefreshTabPicker()
+end
+
+function C:RefreshTabPicker()
+    local p = frame and frame.picker
+    if not p or not p:IsShown() then return end
+    local counts = {}
+    for _, c in ipairs(self:GetCandidates(nil, true)) do counts[c.tab] = (counts[c.tab] or 0) + 1 end
+    local tabs = self:GetTabs()
+    local f = self:GetTabFilter()
+    for _, r in ipairs(p.rows) do r:Hide() end
+    for i, t in ipairs(tabs) do
+        local r = p.rows[i]
+        if not r then
+            r = CreateFrame("CheckButton", nil, p, "UICheckButtonTemplate")
+            r:SetSize(20, 20)
+            r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            r.text:SetPoint("LEFT", r, "RIGHT", 4, 0)
+            r.text:SetWidth(220)
+            r.text:SetJustifyH("LEFT")
+            r:SetScript("OnClick", function(selfCb)
+                C:ToggleTab(selfCb.tab)
+                frame.selected = {}
+                C:RefreshFrame()
+            end)
+            p.rows[i] = r
+        end
+        r.tab = t
+        r:ClearAllPoints()
+        r:SetPoint("TOPLEFT", 8, -8 - (i - 1) * 22)
+        r:SetChecked(f ~= nil and f[t] == true)
+        local name = (VM.GetTabDisplayName and VM:GetTabDisplayName(t)) or ("Tab " .. t)
+        local n = counts[t] or 0
+        r.text:SetText(string.format("%s |cff999999(%d)|r", name, n))
+        r:Show()
+    end
+    p:SetSize(260, 44 + math.max(1, #tabs) * 22)
 end
 
 function C:IsSelected(c)
@@ -703,7 +865,10 @@ function C:RefreshFrame(keepList)
     if not frame.thrBox:HasFocus() then
         frame.thrBox:SetText(tostring(math.floor(self:GetThreshold() / 10000)))
     end
+    if not VM:IsOfficer() then frame:Hide() return end
     if not keepList or not frame.list then frame.list = self:GetCandidates() end
+    frame.tabBtn:SetText(self:GetTabFilterLabel())
+    self:RefreshTabPicker()
     local list = frame.list
 
     local content = frame.scroll.content
@@ -738,7 +903,8 @@ function C:RefreshFrame(keepList)
     content:SetHeight(math.max(1, y))
 
     if #list == 0 then
-        frame.summary:SetText("Nothing in the Guild Bank is worth less than that (from the last scan).")
+        frame.summary:SetText(self:GetTabFilter() and "Nothing on the chosen tabs is worth less than that (from the last scan)."
+            or "Nothing in the Guild Bank is worth less than that (from the last scan).")
     else
         frame.summary:SetText(string.format("Selected: %d item(s) of %d kind(s). AH value %s, vendor pays %s.",
             selItems, selStacks, VM:FormatMoneyShort(selAH), VM:FormatMoneyShort(selVendor)))

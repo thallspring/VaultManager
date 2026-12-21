@@ -7,6 +7,7 @@ Ledger.GUILD_CATEGORY_LABELS = {
     RAID = "Raid",
     MEMBER = "Member",
     TABS = "Tabs",
+    CLEANOUT = "Clean-out",
 }
 
 function Ledger:NormalizeGuildCategory(cat)
@@ -15,6 +16,8 @@ function Ledger:NormalizeGuildCategory(cat)
     if u == "RAID" or u == "RAIDS" then return "RAID" end
     if u == "MEMBER" or u == "MEMBERS" then return "MEMBER" end
     if u == "TAB" or u == "TABS" then return "TABS" end
+    -- Items cleared out of the bank and sold to a vendor (not offered in the category pickers)
+    if u == "CLEANOUT" or u == "CLEAN-OUT" then return "CLEANOUT" end
     return nil
 end
 
@@ -823,6 +826,7 @@ function Ledger:ReconcileHeldDeposits()
             local cands = {}
             for _, tx in pairs(VM.db.ledger) do
                 if tx.source == "BANK_MONEY_LOG" and VM:NormalizeAction(tx.type) == "IN" and not tx.deleted and not tx.voided
+                    and VM:NormalizeName(tx.player) ~= "GUILD"
                     and (tonumber(tx.timestamp) or 0) >= since - 60
                     and VM:IsSameCharacter(tx.rawSender or tx.player, who) then
                     table.insert(cands, tx)
@@ -863,6 +867,7 @@ function Ledger:BookOwnDepositAsTransfer(who, amount, since)
     for _, tx in pairs(VM.db.ledger) do
         local dep = (tonumber(tx.unitPriceAtTime) or 0) * (tonumber(tx.count) or 1)
         if tx.source == "BANK_MONEY_LOG" and VM:NormalizeAction(tx.type) == "IN" and not tx.deleted and not tx.voided and not tx.dupOf
+            and VM:NormalizeName(tx.player) ~= "GUILD"
             and dep >= amount
             and (tonumber(tx.timestamp) or 0) >= (tonumber(since) or 0) - 60
             and VM:IsSameCharacter(tx.rawSender or tx.player, who) then

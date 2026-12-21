@@ -826,6 +826,12 @@ function Scanner:RunFullScanPass(isFinal)
         if not okT then VM:LogDebug("MergeTabPurchaseDuplicates error: " .. tostring(errT)) end
     end
 
+    -- Clean Out withdrawals and sale deposits of this officer are booked on the guild
+    if VM.Cleanout and VM.Cleanout.Reconcile then
+        local okC, errC = pcall(function() return VM.Cleanout:Reconcile() end)
+        if not okC then VM:LogDebug("Cleanout Reconcile error: " .. tostring(errC)) end
+    end
+
     -- Withdrawn items that came back are paired automatically, however long ago they were taken
     if VM.Ledger and VM.Ledger.AutoPairReturns then
         local okP, errP = pcall(function() return VM.Ledger:AutoPairReturns() end)
@@ -1596,7 +1602,14 @@ function Scanner:ScanMoneyLogs()
             if claimed then existingGoldCounts[entry.matchKey] = existingM + 1 end
         end
         if entry.occIndex > existingM and not claimed then
-            if entry.isDeposit then
+            -- Gold from selling Clean Out items: booked on the guild, never as a transfer or a donation
+            local cleanoutTx = entry.isDeposit and VM.Cleanout and VM.Cleanout.ClaimGoldDeposit
+                and VM.Cleanout:ClaimGoldDeposit(entry.normName, entry.copper, entry.computedTimestamp)
+            if cleanoutTx then
+                cleanoutTx.isFFA = false
+                existingGoldCounts[entry.matchKey] = existingM + 1
+                addedCount = addedCount + 1
+            elseif entry.isDeposit then
                 -- Member CoD/Trade payments were already credited to the member at delivery.
                 -- The officer's later deposit of that gold is a TRANSFER (not a personal donation).
                 local held = (VM.Ledger and VM.Ledger.GetHeldCash) and VM.Ledger:GetHeldCash(entry.normName) or 0

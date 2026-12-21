@@ -7,6 +7,7 @@ All notable changes to **Vault Manager** will be documented in this file.
 ## [2.0.1] - Unreleased
 
 ### Added
+- **Clean Out** (officers): the *Clean Out* button on the Vault tab lists every item worth less than 1g on the AH (the limit can be changed in the window). Untick what should stay, click *Withdraw Selected* at the bank, then *Sell clean-out items* at any vendor and *Deposit sale gold* back at the bank. The withdrawals and the gold are booked on the guild, not on the officer. Items members requested and items on Guild Needs are never listed; items without any AH price are listed but not selected (grey junk is).
 - **See who took what.** The Ledger has a view button: *By member* (as before), *Newest first* (every deposit and withdrawal in the order it happened, with who did it) and *Withdrawals only*. The filter box works in every view.
 - Hovering an item in the Vault shows the last 3 members who took it out of the bank, with the amount and how long ago.
 - Shift-click an item in the Vault, on the Requests tab or in the Ledger to link it in chat (the chat box opens if needed); Ctrl-click previews it.

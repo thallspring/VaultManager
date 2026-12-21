@@ -2412,6 +2412,7 @@ function UI:BuildInventoryPanel(panel)
     panel.UpdateScanButton = function()
         local open = IsBankCurrentlyOpen() and true or false
         scanBtn:SetShown(open)
+        if panel.cleanBtn then panel.cleanBtn:SetShown(VM:IsOfficer() and true or false) end
         bankValBtn:ClearAllPoints()
         if open then
             bankValBtn:SetPoint("TOPRIGHT", scanBtn, "TOPLEFT", -6, 0)
@@ -2509,6 +2510,16 @@ function UI:BuildInventoryPanel(panel)
         UI:RefreshInventory()
     end)
     panel.toggleAllBtn = toggleAllBtn
+
+    -- Officers: clear items with no real value out of the bank (sold to a vendor)
+    local cleanBtn = CreateModernButton(filterStrip, 70, 22, "Clean Out", THEME.accent)
+    cleanBtn:SetPoint("RIGHT", panel.helpBtn or toggleAllBtn, "LEFT", -6, 0)
+    AttachHelp(cleanBtn, "Lists items worth less than 1g on the AH (adjustable). Take them out, sell them at a vendor and deposit the gold; it is booked on the guild.")
+    cleanBtn:SetScript("OnClick", function()
+        if VM.Cleanout then VM.Cleanout:Toggle() end
+    end)
+    cleanBtn:SetShown(VM:IsOfficer() and true or false)
+    panel.cleanBtn = cleanBtn
 
     panel.scroll = CreateScrollArea(panel, -68, 8)
 end

@@ -20,3 +20,4 @@ Ranking.lua
 Minimap.lua
 UI.lua
 NeedsUI.lua
+Cleanout.lua

@@ -86,6 +86,8 @@ methods.GetBottom = function() return 0 end
 methods.GetRight = function() return 0 end
 methods.GetID = function() return 1 end
 methods.IsMouseOver = function() return false end
+methods.SetAlpha = function(self, a) self.__alpha = a end
+methods.GetAlpha = function(self) return self.__alpha or 1 end
 methods.GetChildren = function() end
 methods.GetCursorPosition = function() return 0 end
 methods.GetNumLines = function() return 0 end

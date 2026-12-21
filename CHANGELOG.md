@@ -22,7 +22,7 @@ All notable changes to **Vault Manager** will be documented in this file.
 - Officers see only the next step on a request (for example Approve, Withdraw, Fulfill or Paid) plus Cancel or Reject. Less common actions (Complete by hand, Return to bank, Guild pays, Refund, Write off debt, CoD came back) are under the small *...* button. *Approve + Withdraw* only shows while the Guild Bank is open.
 - Settings: members no longer see the officer settings and the guild configuration. Sync status, versions, window reset and the local cache are under *Advanced*, closed by default.
 - *Scan Now* in the Vault only shows while the Guild Bank is open.
-- Ledger: *+ Expense* and *+ Log Gold* are one *+ Add Entry* button that opens a small window for a guild expense or gold a member gave outside the bank. The buttons on an entry (Reassign, Pair, X) appear when you move the mouse over it; *Assign Member* on unattributed entries stays visible.
+- Ledger: *+ Expense* and *+ Log Gold* are one *+ Add Entry* button that opens a small window for a guild expense or gold a member gave outside the bank. The buttons on an entry (Reassign, Pair, X) always stay in place, dimmed, and light up when you move the mouse over the entry; *Assign Member* on unattributed entries stays fully lit.
 - Members hovering the tab rule in the Vault get it explained in the tooltip.
 - The Notices window now fits its size to the number of notices: small for a single line, growing with more notices up to a limit (it never covers more than about half the screen; longer lists scroll).
 - The hint at the bottom of the Notices window is one short line above the buttons.

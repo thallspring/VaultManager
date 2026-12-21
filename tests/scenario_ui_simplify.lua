@@ -167,6 +167,18 @@ for _, r in ipairs(led.scroll.rows) do
     end
 end
 check("Newest first includes deposits in time order", posD1 and posW2 and posD1 < posW2)
+-- Entry buttons stay in place (dimmed) and light up on hover instead of popping in and out
+local hrow
+for _, r in ipairs(led.scroll.rows) do
+    if r:IsShown() == true and rawget(r, "txData") and r.actionBtn:IsShown() == true then hrow = r; break end
+end
+check("Reassign stays visible, dimmed, without hover", hrow and hrow.actionBtn:GetAlpha() < 1 and hrow.deleteBtn:IsShown() == true)
+if hrow then
+    hrow:GetScript("OnEnter")(hrow)
+    check("Reassign lights up on hover", hrow.actionBtn:GetAlpha() == 1)
+    hrow:GetScript("OnLeave")(hrow)
+    check("Reassign stays shown after leaving", hrow.actionBtn:IsShown() == true and hrow.actionBtn:GetAlpha() < 1)
+end
 VM.db.uiPrefs.ledgerView = nil
 VM.UI:RefreshLedger()
 

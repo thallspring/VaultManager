@@ -1,15 +1,16 @@
 # Vault Manager — Status
 
-Updated 2026-12-20. Read this together with `CLAUDE.md` (how we work) and `DECISIONS.md` (standing decisions).
+Updated 2026-12-21. Read this together with `CLAUDE.md` (how we work) and `DECISIONS.md` (standing decisions).
 
 ## Versions
 * **Released:** `v2.0.0` (2026-12-19; the user pushes the tag). `main` = 2.0.0.
-* **`develop`:** `2.0.1-dev.8` (dev.8: undated addon prices dated to the last AH visit; dev.7: Assign total in whole gold, price values in the tooltip, `/vm price`; dev.6: Ledger view Newest first / Withdrawals only, last 3 withdrawals in the Vault tooltip; dev.5: shift-click item links from Vault/Requests/Ledger; dev.2: Notices window sized to its content, Open Vault Manager button; dev.3: *Guild pays* on item requests; dev.4: simpler UI for members and officers; all untested in game). `.toc` stays at 2.0.0 until the next release. CHANGELOG section `## [2.0.1] - Unreleased`.
+* **`develop`:** `2.0.1-dev.9` (dev.9: Ledger entry buttons always shown, dimmed until hover; dev.8: undated addon prices dated to the last AH visit; dev.7: Assign total in whole gold, price values in the tooltip, `/vm price`; dev.6: Ledger view Newest first / Withdrawals only, last 3 withdrawals in the Vault tooltip; dev.5: shift-click item links from Vault/Requests/Ledger; dev.2: Notices window sized to its content, Open Vault Manager button; dev.3: *Guild pays* on item requests; dev.4: simpler UI for members and officers; all untested in game). `.toc` stays at 2.0.0 until the next release. CHANGELOG section `## [2.0.1] - Unreleased`.
 * 2.0.0 contains: shared guild AH prices (dev.1), the Notices window (dev.2), popups only in rest areas plus the popups/indicator setting (dev.3), the window split into For you / Officer to-do / News with an officer popup setting (dev.4), task checks on changes instead of a short timer and withdrawals that wait for the bank log (dev.5), member price per item set by officers (dev.6), header scan age on the server clock in one line (dev.7), held member payments matched across first-word and full officer names (dev.8, confirmed in game), stale open requests closed from the Ledger (dev.9), the popup taint fix and "no pay popup without gold" (from 1.6.7-dev.2).
 * Dev.12-16 (manual Complete, duplicate entries, split stacks, mail full name, delivery copies) were released untested in game except Complete on approved requests.
 
 ## Waiting for the user's in-game test (planned for Sunday)
 Everything below passes `sh tests/run_all.sh` but has not been seen in game.
+00000. **Ledger entry buttons (2.0.1-dev.9):** Reassign/Pair/X stay on every entry (dimmed), light up on hover, no longer pop in/out while scrolling or vanish when the member picker opens.
 0000. **Who took what (2.0.1-dev.6):** Ledger view button > Withdrawals only lists newest first with the name on each line; Newest first includes deposits; the filter box narrows both; hovering a Vault item shows "Last taken out:" with up to 3 names.
 000. **Item links (2.0.1-dev.5):** shift-click an item name/icon in the Vault (and a request or Ledger item line) puts the link in chat; with the chat box closed it opens with the link.
 00. **Simpler UI (2.0.1-dev.4):** in game OK at first look (user, 2026-12-20). tab names (Vault, Roster); as a member (rank 2+ alt): Requests shows own requests first and "Other Members' Requests" closed, Settings shows only Member Settings and Advanced; as an officer: request rows show the next step plus Cancel/Reject and a "..." menu (hover an item for its explanation, picking one asks for confirmation as before); Approve + Withdraw only with the bank open; Scan Now only at the bank; Ledger "+ Add Entry" (Guild expense / Gold from a member), Reassign/Pair/X only on mouse-over.

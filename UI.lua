@@ -4136,9 +4136,14 @@ local function CreateLedgerRow(content)
     end)
     row.pairBtn:HookScript("OnLeave", function() GameTooltip:Hide() end)
 
-    -- Officer buttons on an entry (Reassign, Pair, X) only show while the mouse is over the row
+    -- Officer buttons on an entry (Reassign, Pair, X) always stay in place (no popping in and out
+    -- while scrolling); they are dimmed and light up while the mouse is over the row.
+    local HOVER_DIM_ALPHA = 0.35
     row.SetHoverButtonsShown = function(selfRow, show)
-        for _, b in ipairs(selfRow.hoverBtns or {}) do b:SetShown(show) end
+        for _, b in ipairs(selfRow.hoverBtns or {}) do
+            b:Show()
+            b:SetAlpha(show and 1 or HOVER_DIM_ALPHA)
+        end
     end
     local function HideHoverButtonsIfLeft()
         if not (row.IsMouseOver and row:IsMouseOver() == true) then row:SetHoverButtonsShown(false) end
@@ -4466,8 +4471,12 @@ function UI:RefreshLedger()
             sub.actionBtn:ClearAllPoints()
             sub.actionBtn:SetPoint("RIGHT", rightEdge, 0)
             sub.actionBtn:Show()
-            -- Unattributed entries are a to-do: Assign Member stays visible
-            if sub.actionMode ~= "ASSIGN_UNATTRIBUTED" then hoverBtns[#hoverBtns + 1] = sub.actionBtn end
+            -- Unattributed entries are a to-do: Assign Member stays fully lit
+            if sub.actionMode ~= "ASSIGN_UNATTRIBUTED" then
+                hoverBtns[#hoverBtns + 1] = sub.actionBtn
+            else
+                sub.actionBtn:SetAlpha(1)
+            end
             rightEdge = rightEdge - 112
         end
         sub.hoverBtns = hoverBtns

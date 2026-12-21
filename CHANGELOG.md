@@ -4,7 +4,7 @@
 
 All notable changes to **Vault Manager** will be documented in this file.
 
-## [2.0.1] - Unreleased
+## [2.0.1] - 2026-12-21
 
 ### Added
 - **Clean Out** (officers): the *Clean Out* button on the Vault tab lists every item worth less than 1g on the AH (the limit can be changed in the window). Untick what should stay, click *Withdraw Selected* at the bank, then *Sell clean-out items* at any vendor and *Deposit sale gold* back at the bank. The withdrawals and the gold are booked on the guild, not on the officer. Items members requested and items on Guild Needs are never listed; items without any AH price are listed but not selected (grey junk is).
@@ -12,6 +12,8 @@ All notable changes to **Vault Manager** will be documented in this file.
 - Hovering an item in the Vault shows the last 3 members who took it out of the bank, with the amount and how long ago.
 - Shift-click an item in the Vault, on the Requests tab or in the Ledger to link it in chat (the chat box opens if needed); Ctrl-click previews it.
 
+- **Guild pays** button on item requests (officers). Use it when the guild covers the item, for example consumables or repair bots for a raid: the member owes nothing and the full value is booked on GUILD as a Raid or Member expense, which you pick in the confirmation. It works before approval (the approval keeps it) and after delivery; a payment already marked with *Paid* on that request is removed, so you no longer hold gold that was never paid.
+- **Open Vault Manager** button in the Notices window. It opens the main window on the Requests tab when a request waits for you, on Guild Needs for Guild Needs tasks, and closes the Notices window.
 ### Fixed
 - A request could show a member as owing money although the Ledger never charged them for it (for example an item taken out and put back again). Only requests with a charge in the Ledger show a debt now.
 - Shared AH prices from auction addons that do not report how old their data is (TSM, Aux, Auctioneer) were treated as brand new and always won over newer prices from other members. They are now dated to that player's last visit at the auction house, and are only shared after such a visit.
@@ -28,10 +30,6 @@ All notable changes to **Vault Manager** will be documented in this file.
 - Members hovering the tab rule in the Vault get it explained in the tooltip.
 - The Notices window now fits its size to the number of notices: small for a single line, growing with more notices up to a limit (it never covers more than about half the screen; longer lists scroll).
 - The hint at the bottom of the Notices window is one short line above the buttons.
-
-### Added
-- **Guild pays** button on item requests (officers). Use it when the guild covers the item, for example consumables or repair bots for a raid: the member owes nothing and the full value is booked on GUILD as a Raid or Member expense, which you pick in the confirmation. It works before approval (the approval keeps it) and after delivery; a payment already marked with *Paid* on that request is removed, so you no longer hold gold that was never paid.
-- **Open Vault Manager** button in the Notices window. It opens the main window on the Requests tab when a request waits for you, on Guild Needs for Guild Needs tasks, and closes the Notices window.
 
 ## [2.0.0] - 2026-12-19
 

@@ -187,7 +187,7 @@ _G.GetItemInfo = function(id)
     local it = M.items[tonumber(id) or id] 
     if type(id) == "string" then local n = id:match("item:(%d+)"); if n then it = M.items[tonumber(n)] end end
     if not it then return nil end
-    return it.name, it.link, 2, 60, 60, it.type or "Armor", "Cloth", it.stack or 1, "INVTYPE_WAIST", "icon", it.sell or 100, 4, 1
+    return it.name, it.link, it.quality or 2, 60, 60, it.type or "Armor", "Cloth", it.stack or 1, "INVTYPE_WAIST", "icon", it.sell or 100, 4, 1
 end
 M.items = {
     [19146] = { name = "Devout Belt", link = "|cff1eff00|Hitem:19146::::::::60:::::|h[Devout Belt]|h|r", stack = 1, sell = 5000 },
@@ -281,6 +281,13 @@ _G.GetContainerNumSlots = function(bag) return bag == 0 and M.bagSize or 0 end
 _G.GetContainerNumFreeSlots = function(bag) return 0, 0 end
 _G.GetContainerItemInfo = function(bag, slot) local it = M.bags[bag] and M.bags[bag][slot]; if it then return "icon", it.count, false, 2, false, false, M.items[it.id].link end end
 _G.GetMoney = function() return M.money end
+-- Vendor: right-click sells the stack while a merchant is open
+M.merchantOpen = false
+_G.UseContainerItem = function(bag, slot)
+    local it = M.bags[bag] and M.bags[bag][slot]
+    if not it or not M.merchantOpen then return end
+    M.queueFn(function() M.bags[bag][slot] = nil; M.money = M.money + (M.items[it.id].sell or 0) * it.count; M.fire("PLAYER_MONEY") end, 0.1)
+end
 _G.WithdrawGuildBankMoney = function(a) if not M.bank.open then return end M.bank.money = M.bank.money - a; table.insert(M.bank.moneylog, 1, { type = "withdraw", name = M.logName, amount = a }); M.queueFn(function() M.money = M.money + a; M.fire("PLAYER_MONEY"); M.fire("GUILDBANK_UPDATE_MONEY") end, 0.3) end
 _G.DepositGuildBankMoney = function(a) if not M.bank.open then return end M.bank.money = M.bank.money + a; table.insert(M.bank.moneylog, 1, { type = "deposit", name = M.logName, amount = a }); M.queueFn(function() M.money = M.money - a; M.fire("PLAYER_MONEY"); M.fire("GUILDBANK_UPDATE_MONEY") end, 0.3) end
 _G.GetItemCount = function() return 0 end

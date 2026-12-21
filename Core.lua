@@ -9,7 +9,7 @@ _G.VaultManager = VM
 VM.PREFIX = "VMGR_V1"
 VM.VERSION = 9
 -- Development build marker: set to e.g. "1.6.0-dev.1 (date)" while testing, nil for releases
-VM.BUILD = "2.0.1-dev.9 (2026-12-21)"
+VM.BUILD = "2.0.1-dev.10 (2026-12-21)"
 VM.OFFICER_MAX_RANK_INDEX = 1
 -- Admin ranks (by index, never by name): 0 = Guild Master, 1 = the guild's built-in officer rank.
 -- Only admin ranks may change Vault Manager configuration (officer ranks, tab rules, guild reset).
@@ -2252,6 +2252,8 @@ SlashCmdList["VAULTMANAGER"] = function(msg)
         if VM.Ledger and VM.Ledger.GetHeldCash then
             p("Held member payments", VM:FormatMoneyPlain(VM.Ledger:GetHeldCash(VM:GetPlayerName())))
         end
+    elseif cmd == "cleanout" then
+        if VM.Cleanout then VM.Cleanout:Open() end
     elseif cmd == "notices" then
         if VM.Notices and VM.Notices.Toggle then VM.Notices:Toggle() end
     elseif cmd == "perf" then

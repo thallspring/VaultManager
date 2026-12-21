@@ -11,6 +11,7 @@ All notable changes to **Vault Manager** will be documented in this file.
 
 ### Changed
 - Clean Out stays officers only: members never see the button, the window or the vendor button.
+- The Clean Out window opens next to the main window (or on top of it when there is no room) and always stays in front of it, instead of in the middle of the screen behind it.
 
 ## [2.0.1] - 2026-12-21
 

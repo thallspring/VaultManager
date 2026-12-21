@@ -605,8 +605,9 @@ function C:CreateFrame()
     frame = CreateFrame("Frame", "VaultManagerCleanoutFrame", UIParent, "BackdropTemplate")
     frame:SetSize(520, 470)
     frame:SetPoint("CENTER")
-    frame:SetFrameStrata("DIALOG")
-    frame:SetFrameLevel(190)
+    -- Always in front of the main window (which is DIALOG and raises itself on click)
+    frame:SetFrameStrata("FULLSCREEN_DIALOG")
+    frame:SetFrameLevel(50)
     frame:SetClampedToScreen(true)
     frame:SetMovable(true)
     frame:EnableMouse(true)
@@ -747,7 +748,7 @@ function C:ToggleTabPicker()
     if p and p:IsShown() then p:Hide() return end
     if not p then
         p = CreateFrame("Frame", nil, frame, "BackdropTemplate")
-        p:SetFrameStrata("DIALOG")
+        p:SetFrameStrata("FULLSCREEN_DIALOG")
         p:SetFrameLevel(frame:GetFrameLevel() + 20)
         p:EnableMouse(true)
         w.ApplyModernBackdrop(p, THEME.bg, THEME.accent)
@@ -938,7 +939,40 @@ function C:Toggle()
     end
     if not W() then return end
     if not frame then self:CreateFrame() end
-    if frame:IsShown() then frame:Hide() else frame.selected = {}; frame.list = nil; frame:Show() end
+    if frame:IsShown() then
+        frame:Hide()
+    else
+        frame.selected = {}
+        frame.list = nil
+        self:PlaceFrame()
+        frame:Show()
+        if frame.Raise then frame:Raise() end
+    end
+end
+
+-- Next to the main window: right side when it fits on screen, else left side, else on top of it
+function C:PlaceFrame()
+    if not frame then return end
+    local main = _G.VaultManagerMainFrame
+    frame:ClearAllPoints()
+    if not main or not main.IsShown or main:IsShown() ~= true then
+        frame:SetPoint("CENTER")
+        return
+    end
+    local screenW = (GetScreenWidth and GetScreenWidth()) or 1920
+    local scale = (main.GetEffectiveScale and main:GetEffectiveScale()) or 1
+    local fscale = (frame.GetEffectiveScale and frame:GetEffectiveScale()) or 1
+    local left = tonumber(main.GetLeft and main:GetLeft()) or 0
+    local right = tonumber(main.GetRight and main:GetRight()) or 0
+    local need = (tonumber(frame.GetWidth and frame:GetWidth()) or 520) * fscale + 6
+    local uiW = screenW * ((UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()) or 1)
+    if right > 0 and right * scale + need <= uiW then
+        frame:SetPoint("TOPLEFT", main, "TOPRIGHT", 4, 0)
+    elseif left > 0 and left * scale >= need then
+        frame:SetPoint("TOPRIGHT", main, "TOPLEFT", -4, 0)
+    else
+        frame:SetPoint("CENTER", main, "CENTER", 0, 0)
+    end
 end
 
 function C:Open()

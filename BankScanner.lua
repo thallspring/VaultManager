@@ -1648,7 +1648,7 @@ function Scanner:ScanMoneyLogs()
                         -- Guild Needs payout: charged to the member who was paid (not a guild expense)
                         tx = VM.Ledger:RecordNeedPayout(matchedGoldReq, entry.normName, entry.computedTimestamp)
                     else
-                        tx = VM.Ledger:RecordGoldWithdrawal("GUILD", entry.copper, "GOLD_REQUEST", entry.computedTimestamp, entry.normName, "GUILD", matchedGoldReq.reason, matchedGoldReq.guildCategory or "RAID")
+                        tx = VM.Ledger:RecordGoldWithdrawal("GUILD", entry.copper, "GOLD_REQUEST", entry.computedTimestamp, entry.normName, "GUILD", matchedGoldReq.reason, matchedGoldReq.guildCategory or VM.Ledger.GUILD_EXPENSE)
                     end
                     if tx then
                         tx.isFFA = false

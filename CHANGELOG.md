@@ -10,6 +10,9 @@ All notable changes to **Vault Manager** will be documented in this file.
 - **Clean Out to the AH.** Each line in the Clean Out window has a *Vendor* / *AH* button, and *Show all items* also lists items worth more than the limit. At the auction house a list of your AH items opens next to the window; click a line to put a stack in the auction slot, then set the price and post it. Sales are read from the "Auction successful" mails when you take the gold (after the AH cut; the deposit refund stays with you). Items that come back unsold can go on the AH again, to a vendor or back into the bank, and *Sold for...* settles a sale by hand. Deposits lost on expired auctions are taken off the gold the guild gets. Everything is booked on the guild.
 - The Clean Out window lists everything you took out and have not settled yet, for the vendor and for the AH. Each line can switch between vendor and AH, go back into the bank, or be marked *Destroy* for items nobody buys (no gold is expected for them; delete them from your bags yourself).
 
+### Changed
+- The guild categories *Raid*, *Member* and *Tabs* are now one: **Guild expense**. Reassign, Assign, + Add Entry, + Request Gold and *Guild pays* no longer ask for a category, and existing Ledger entries show the new name. Amounts do not change.
+
 ### Fixed
 - Clean Out showed the AH price of one item next to the vendor price of the whole stack. Both are now for the whole amount; hover a line for the price of one.
 

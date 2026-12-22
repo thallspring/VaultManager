@@ -966,19 +966,19 @@ function Fulfillment:MarkDebtPaid(reqID)
     if VM.UI then VM.UI:RefreshAll() end
 end
 
--- Officer: write off an unpaid amount. The loss moves to GUILD (Member) and stays visible on the member.
+-- Officer: write off an unpaid amount. The loss moves to GUILD and stays visible on the member.
 function Fulfillment:WriteOffDebt(reqID)
     if not VM:IsOfficer() then return end
     local req = VM.db.requests[reqID]
     local owed = self:GetOwedAmount(req)
     if owed <= 0 then return end
     VM.Ledger:RecordDebtWriteOff(req, owed, VM:GetPlayerName())
-    VM:Print(string.format("Wrote off %s unpaid by |cffffff00%s|r (charged to GUILD — Member).", VM:FormatMoney(owed), req.requester or "?"))
+    VM:Print(string.format("Wrote off %s unpaid by |cffffff00%s|r (charged to GUILD as a guild expense).", VM:FormatMoney(owed), req.requester or "?"))
     if VM.UI then VM.UI:RefreshAll() end
 end
 
 -- Officer: the guild pays the whole value of an item request (raid supplies and the like). The member
--- owes nothing and the value is booked on GUILD under the chosen category. Works before approval (the
+-- owes nothing and the value is booked on GUILD as a guild expense. Works before approval (the
 -- approval keeps it) and after delivery; a payment already recorded on the request is removed.
 local GUILD_PAYS_STATUSES = { PENDING = true, APPROVED = true, PREPARED = true, FULFILLED = true }
 local GUILD_PAYS_RECENT = 7 * 86400
@@ -1015,7 +1015,7 @@ function Fulfillment:SetGuildPays(reqID, category)
     if not VM:IsOfficer() then return end
     local req = VM.db.requests[reqID]
     if not self:CanSetGuildPays(req) then return end
-    local cat = VM.Ledger:NormalizeGuildCategory(category) or "RAID"
+    local cat = VM.Ledger:NormalizeGuildCategory(category) or VM.Ledger.GUILD_EXPENSE
     local now = time()
     req.guildCategory = cat
     req.priceMode = "PERCENT"
@@ -1055,14 +1055,13 @@ function Fulfillment:SetGuildPays(reqID, category)
     end
 
     VM.Comms:BroadcastRequest(req)
-    local catLabel = VM.Ledger:GetGuildCategoryLabel(cat) or cat
     local what = string.format("%dx %s", tonumber(req.count) or 1, req.itemLink or req.itemName or "Item")
     if removed > 0 then
-        VM:Print(string.format("The guild pays %s for |cffffff00%s|r (%s). The recorded payment of %s was removed.",
-            what, VM:NormalizeName(req.requester), catLabel, VM:FormatMoney(removed)))
+        VM:Print(string.format("The guild pays %s for |cffffff00%s|r. The recorded payment of %s was removed.",
+            what, VM:NormalizeName(req.requester), VM:FormatMoney(removed)))
     else
-        VM:Print(string.format("The guild pays %s for |cffffff00%s|r (%s). The member owes nothing.",
-            what, VM:NormalizeName(req.requester), catLabel))
+        VM:Print(string.format("The guild pays %s for |cffffff00%s|r. The member owes nothing.",
+            what, VM:NormalizeName(req.requester)))
     end
     if VM.Notices and VM.Notices.RequestCheck then VM.Notices:RequestCheck() end
     if VM.UI then VM.UI:RefreshAll() end
@@ -1222,7 +1221,7 @@ function Fulfillment:CreateGoldRequest(copperAmount, reason, guildCategory)
         return
     end
 
-    local cat = (VM.Ledger and VM.Ledger.NormalizeGuildCategory) and VM.Ledger:NormalizeGuildCategory(guildCategory) or "RAID"
+    local cat = VM.Ledger:NormalizeGuildCategory(guildCategory) or VM.Ledger.GUILD_EXPENSE
     local now = time()
     local reqID = string.format("REQ_GOLD_%s_%d_%d", VM:GetPlayerName(), now, math.random(1000, 9999))
     local req = {

@@ -15,7 +15,8 @@ Decisions made with the user that still apply. Newest context first within each 
 * Default tab rule for the guild is 50% of AH (whole gold, min 1g); tab rules stay configurable per guild.
 
 ## Guild expenses on requests (2.0.1)
-* Officers can mark an item request **Guild pays** (before approval or after delivery): the member owes 0g and the full value goes on GUILD; the officer **picks Raid or Member each time**. A *Paid* already recorded on that request is removed.
+* Officers can mark an item request **Guild pays** (before approval or after delivery): the member owes 0g and the full value goes on GUILD; there is no category to pick (see below). A *Paid* already recorded on that request is removed.
+* **One category "Guild expense"** (user, 2026-12-22): Raid, Member and Tabs are merged everywhere on the GUILD account. Clean-out keeps its own label. The Raid/Member purpose on a Guild Need is not a Ledger category and stays.
 * **Write Off stays** next to Guild pays: it is for a member who should have paid and did not (marked [UNPAID]); Guild pays is a planned guild expense with no mark on the member.
 
 ## Notices (2.0)

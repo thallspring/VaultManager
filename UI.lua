@@ -281,17 +281,12 @@ if StaticPopupDialogs then
         preferredIndex = 3,
     }
     StaticPopupDialogs["VAULTMANAGER_GUILD_PAYS"] = {
-        text = "Let the guild pay?\n\n%s\n\nThe member pays nothing. The full value is booked on GUILD as a Raid or Member expense.%s",
-        button1 = "Raid",
+        text = "Let the guild pay?\n\n%s\n\nThe member pays nothing. The full value is booked on GUILD as a guild expense.%s",
+        button1 = "Guild Pays",
         button2 = "Cancel",
-        button3 = "Member",
         OnAccept = function(self, data)
             local d = data or self.data
-            if d and d.reqID and VM.Fulfillment then VM.Fulfillment:SetGuildPays(d.reqID, "RAID") end
-        end,
-        OnAlt = function(self, data)
-            local d = data or self.data
-            if d and d.reqID and VM.Fulfillment then VM.Fulfillment:SetGuildPays(d.reqID, "MEMBER") end
+            if d and d.reqID and VM.Fulfillment then VM.Fulfillment:SetGuildPays(d.reqID) end
         end,
         timeout = 0,
         whileDead = true,
@@ -299,7 +294,7 @@ if StaticPopupDialogs then
         preferredIndex = 3,
     }
     StaticPopupDialogs["VAULTMANAGER_WRITEOFF_DEBT"] = {
-        text = "Write off unpaid amount?\n\n%s\n\nThe loss is charged to GUILD (Member) and stays visible as unpaid on %s in the Ledger.",
+        text = "Write off unpaid amount?\n\n%s\n\nThe loss is charged to GUILD as a guild expense and stays visible as unpaid on %s in the Ledger.",
         button1 = "Write Off",
         button2 = "Cancel",
         OnAccept = function(self, data)
@@ -903,7 +898,7 @@ local TAB_HELP = {
             "• The view button switches to |cff26a6f2Newest first|r (the whole bank history with who did it) or |cff26a6f2Withdrawals only|r (who took what). Hovering an item in the Vault also shows the last 3 who took it.\n" ..
             "• |cff44dd77Donated|r = what a member gave the bank. |cffff6666Received|r = what they took or bought (at the price they were charged).\n" ..
             "• Items are valued at the current AH price, so taking something out and putting it back always nets to 0g.\n" ..
-            "• |cff26a6f2GUILD BANK / OPERATIONS|r holds guild expenses (Raid, Member, Tabs). |cff26a6f2SUBSIDY|r = the discount members got on % of AH tabs; |cff44dd77SURPLUS|r = extra from the 1g minimum.\n" ..
+            "• |cff26a6f2GUILD BANK / OPERATIONS|r holds the guild expenses (raids, bank tabs, write-offs and the like). |cff26a6f2SUBSIDY|r = the discount members got on % of AH tabs; |cff44dd77SURPLUS|r = extra from the 1g minimum.\n" ..
             "• Tags: |cff44dd77[PAYMENT]|r a member's payment for a request, |cff26a6f2[TRANSFER]|r an officer depositing collected payments (not a donation), |cffffd700[RETURN PAIRED]|r a withdrawal and its return cancelled out, |cffff5555[UNPAID]|r a written-off debt.\n" ..
             "• |cffff5555Unpaid|r next to a member = money they still owe or that was written off.\n\n" ..
             "|cffffaa00Officers|r\n" ..
@@ -1101,7 +1096,7 @@ function UI:CreateRequestsHelpModal()
         "• |cffffaa00Awaiting CoD|r — Paid when the CoD money arrives in your mailbox; a returned mail puts the order back to PREPARED.\n" ..
         "• |cffffd700Return to bank|r — Puts the items/gold back in the Guild Bank; request goes back to APPROVED.\n" ..
         "• |cffff5555Cancel|r — Cancels the request (items you keep are charged to you).\n" ..
-        "• |cff44dd77Paid|r / |cffff5555Write Off|r — Settle an unpaid trade; write-offs are charged to GUILD (Member) and shown on the member.\n" ..
+        "• |cff44dd77Paid|r / |cffff5555Write Off|r — Settle an unpaid trade; write-offs are charged to GUILD and shown on the member.\n" ..
         "• |cffff5555Write Off|r (prepared) — If the officer holding an order left the guild."
     )
 end
@@ -1116,11 +1111,11 @@ function UI:ToggleRequestsHelpModal()
 end
 
 --------------------------------------------------------------------------------
--- GOLD REQUEST MODAL (WITH GUILD EXPENSE CATEGORY)
+-- GOLD REQUEST MODAL
 --------------------------------------------------------------------------------
 function UI:CreateGoldRequestModal()
     goldReqModalFrame = CreateFrame("Frame", "VaultManagerGoldRequestModal", UIParent, "BackdropTemplate")
-    goldReqModalFrame:SetSize(380, 245)
+    goldReqModalFrame:SetSize(380, 211)
     goldReqModalFrame:SetPoint("CENTER")
     goldReqModalFrame:SetFrameStrata("FULLSCREEN_DIALOG")
     goldReqModalFrame:SetFrameLevel(200)
@@ -1148,52 +1143,12 @@ function UI:CreateGoldRequestModal()
     desc:SetJustifyH("LEFT")
     desc:SetText("For gold you spent for the guild, e.g. 40 flasks you made and handed out at a raid, or a purchase for the guild bank. Charged to GUILD, not your personal balance.")
 
-    local catLbl = goldReqModalFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    catLbl:SetPoint("TOPLEFT", 14, -74)
-    catLbl:SetText("Category:")
-
-    goldReqModalFrame.selectedCat = "RAID"
-    goldReqModalFrame.catButtons = {}
-    local catDefs = {
-        { key = "RAID", label = "Raid" },
-        { key = "MEMBER", label = "Member" },
-        { key = "TABS", label = "Tabs" },
-    }
-    local function UpdateGoldCatButtons()
-        for _, cBtn in ipairs(goldReqModalFrame.catButtons) do
-            if cBtn.catKey == goldReqModalFrame.selectedCat then
-                cBtn.customBg = { 0.15, 0.28, 0.42, 1 }
-                cBtn:SetBackdropColor(0.15, 0.28, 0.42, 1)
-                SetButtonAccent(cBtn, THEME.accent)
-                cBtn.label:SetTextColor(1, 0.85, 0.2)
-            else
-                cBtn.customBg = nil
-                cBtn:SetBackdropColor(THEME.btnBg[1], THEME.btnBg[2], THEME.btnBg[3], 1)
-                SetButtonAccent(cBtn, THEME.border)
-                cBtn.label:SetTextColor(0.75, 0.75, 0.75)
-            end
-        end
-    end
-    goldReqModalFrame.UpdateCatButtons = UpdateGoldCatButtons
-
-    for i, c in ipairs(catDefs) do
-        local b = CreateModernButton(goldReqModalFrame, 72, 22, c.label)
-        b:SetPoint("TOPLEFT", 80 + (i - 1) * 78, -70)
-        b.catKey = c.key
-        b:SetScript("OnClick", function(selfBtn)
-            goldReqModalFrame.selectedCat = selfBtn.catKey
-            UpdateGoldCatButtons()
-        end)
-        goldReqModalFrame.catButtons[i] = b
-    end
-    UpdateGoldCatButtons()
-
     local amtLbl = goldReqModalFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    amtLbl:SetPoint("TOPLEFT", 14, -108)
+    amtLbl:SetPoint("TOPLEFT", 14, -74)
     amtLbl:SetText("Amount:")
 
     local goldBox = CreateModernEditBox(goldReqModalFrame, 74, 24, true)
-    goldBox:SetPoint("TOPLEFT", 80, -104)
+    goldBox:SetPoint("TOPLEFT", 80, -70)
     goldReqModalFrame.goldBox = goldBox
 
     local goldUnit = goldReqModalFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -1210,11 +1165,11 @@ function UI:CreateGoldRequestModal()
     silverUnit:SetText("|cffc0c0c0Silver|r")
 
     local reasonLbl = goldReqModalFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    reasonLbl:SetPoint("TOPLEFT", 14, -144)
+    reasonLbl:SetPoint("TOPLEFT", 14, -110)
     reasonLbl:SetText("Reason:")
 
     local reasonBox = CreateModernEditBox(goldReqModalFrame, 280, 24, false)
-    reasonBox:SetPoint("TOPLEFT", 80, -140)
+    reasonBox:SetPoint("TOPLEFT", 80, -106)
     reasonBox:SetMaxLetters(100)
     reasonBox.placeholder = reasonBox:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     reasonBox.placeholder:SetPoint("LEFT", 6, 0)
@@ -1240,7 +1195,7 @@ function UI:CreateGoldRequestModal()
             VM:Print("|cffff4444Please enter a reason for the guild expense.|r")
             return
         end
-        VM.Fulfillment:CreateGoldRequest(copper, reason, goldReqModalFrame.selectedCat)
+        VM.Fulfillment:CreateGoldRequest(copper, reason)
         goldReqModalFrame:Hide()
     end)
 
@@ -1251,8 +1206,6 @@ end
 
 function UI:OpenGoldRequestModal()
     if not goldReqModalFrame then self:CreateGoldRequestModal() end
-    goldReqModalFrame.selectedCat = "RAID"
-    if goldReqModalFrame.UpdateCatButtons then goldReqModalFrame.UpdateCatButtons() end
     goldReqModalFrame.goldBox:SetText("")
     goldReqModalFrame.silverBox:SetText("")
     goldReqModalFrame.reasonBox:SetText("")
@@ -1268,7 +1221,7 @@ end
 function UI:CreateGuildExpenseModal()
     local f = CreateFrame("Frame", "VaultManagerGuildExpenseModal", UIParent, "BackdropTemplate")
     guildExpenseModalFrame = f
-    f:SetSize(390, 270)
+    f:SetSize(390, 236)
     f:SetPoint("CENTER")
     f:SetFrameStrata("FULLSCREEN_DIALOG")
     f:SetFrameLevel(200)
@@ -1316,19 +1269,6 @@ function UI:CreateGuildExpenseModal()
     desc:SetJustifyH("LEFT")
     f.desc = desc
 
-    -- Expense: category
-    local catLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    catLbl:SetPoint("TOPLEFT", 14, -104)
-    catLbl:SetText("Category:")
-    f.catLbl = catLbl
-
-    f.selectedCat = "MEMBER"
-    f.catButtons = {}
-    local catDefs = {
-        { key = "RAID", label = "Raid" },
-        { key = "MEMBER", label = "Member" },
-        { key = "TABS", label = "Tabs" },
-    }
     local function StyleChoice(btn, selected)
         if selected then
             btn.customBg = { 0.15, 0.28, 0.42, 1 }
@@ -1342,21 +1282,6 @@ function UI:CreateGuildExpenseModal()
             btn.label:SetTextColor(0.75, 0.75, 0.75)
         end
     end
-    local function UpdateExpCatButtons()
-        for _, cBtn in ipairs(f.catButtons) do StyleChoice(cBtn, cBtn.catKey == f.selectedCat) end
-    end
-    f.UpdateCatButtons = UpdateExpCatButtons
-    for i, c in ipairs(catDefs) do
-        local b = CreateModernButton(f, 72, 22, c.label)
-        b:SetPoint("TOPLEFT", 80 + (i - 1) * 78, -100)
-        b.catKey = c.key
-        b:SetScript("OnClick", function(selfBtn)
-            f.selectedCat = selfBtn.catKey
-            UpdateExpCatButtons()
-        end)
-        f.catButtons[i] = b
-    end
-    UpdateExpCatButtons()
 
     -- Gold: who gave it
     local donorLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -1370,8 +1295,7 @@ function UI:CreateGuildExpenseModal()
             f.donor = chosen
             f.donorCat = guildCat
             if chosen == "GUILD" then
-                local lbl = (VM.Ledger and VM.Ledger:GetGuildCategoryLabel(guildCat)) or "Member"
-                btn:SetText("|cff26a6f2[Guild-" .. lbl .. "]|r")
+                btn:SetText("|cff26a6f2[Guild expense]|r")
             else
                 btn:SetText(chosen)
             end
@@ -1380,11 +1304,10 @@ function UI:CreateGuildExpenseModal()
     f.donorBtn = donorBtn
 
     local amtLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    amtLbl:SetPoint("TOPLEFT", 14, -138)
     amtLbl:SetText("Amount:")
+    f.amtLbl = amtLbl
 
     local goldBox = CreateModernEditBox(f, 74, 24, true)
-    goldBox:SetPoint("TOPLEFT", 80, -134)
     f.goldBox = goldBox
 
     local goldUnit = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -1401,12 +1324,12 @@ function UI:CreateGuildExpenseModal()
     silverUnit:SetText("|cffc0c0c0Silver|r")
 
     local noteLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    noteLbl:SetPoint("TOPLEFT", 14, -174)
+    noteLbl:SetPoint("TOPLEFT", 14, -140)
     noteLbl:SetText("Note:")
     f.noteLbl = noteLbl
 
     local noteBox = CreateModernEditBox(f, 280, 24, false)
-    noteBox:SetPoint("TOPLEFT", 80, -170)
+    noteBox:SetPoint("TOPLEFT", 80, -136)
     noteBox:SetMaxLetters(100)
     noteBox.placeholder = noteBox:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     noteBox.placeholder:SetPoint("LEFT", 6, 0)
@@ -1439,9 +1362,8 @@ function UI:CreateGuildExpenseModal()
             VM:Print(string.format("Logged %s donated by |cffffff00%s|r.", VM:FormatMoney(copper), f.donor))
         else
             local note = strtrim(noteBox:GetText() or "")
-            VM.Ledger:RecordGuildExpense(copper, f.selectedCat, note)
-            VM:Print(string.format("Logged %s under GUILD (%s).",
-                VM:FormatMoney(copper), VM.Ledger:GetGuildCategoryLabel(f.selectedCat) or "Member"))
+            VM.Ledger:RecordGuildExpense(copper, nil, note)
+            VM:Print(string.format("Logged %s as a guild expense.", VM:FormatMoney(copper)))
         end
         f:Hide()
         UI:RefreshLedger()
@@ -1457,8 +1379,12 @@ function UI:CreateGuildExpenseModal()
         self.desc:SetText(gold
             and "Gold a member gave an officer outside the Guild Bank. It counts as their donation."
             or "A guild expense or adjustment, booked under GUILD BANK / OPERATIONS.")
-        self.catLbl:SetShown(not gold)
-        for _, b in ipairs(self.catButtons) do b:SetShown(not gold) end
+        -- Gold from a member has the From row first, a guild expense starts with the amount
+        local amtY = gold and -138 or -104
+        self.amtLbl:ClearAllPoints()
+        self.amtLbl:SetPoint("TOPLEFT", 14, amtY)
+        self.goldBox:ClearAllPoints()
+        self.goldBox:SetPoint("TOPLEFT", 80, amtY + 4)
         self.donorLbl:SetShown(gold)
         self.donorBtn:SetShown(gold)
         self.noteLbl:SetShown(not gold)
@@ -1472,10 +1398,8 @@ function UI:OpenGuildExpenseModal(mode)
     if not guildExpenseModalFrame then self:CreateGuildExpenseModal() end
     local f = guildExpenseModalFrame
     f.mode = (mode == "GOLD") and "GOLD" or "EXPENSE"
-    f.selectedCat = "MEMBER"
     f.donor, f.donorCat = nil, nil
     f.donorBtn:SetText("Pick member...")
-    if f.UpdateCatButtons then f.UpdateCatButtons() end
     f.goldBox:SetText("")
     f.silverBox:SetText("")
     f.noteBox:SetText("")
@@ -1528,8 +1452,7 @@ function UI:CreateAssignModal()
             STATE.selectedAssignRecipient = chosen
             STATE.selectedAssignGuildCat = guildCat
             if chosen == "GUILD" then
-                local catLbl = (VM.Ledger and VM.Ledger:GetGuildCategoryLabel(guildCat)) or "Member"
-                recBtn:SetText("|cff26a6f2[Guild — " .. catLbl .. "]|r")
+                recBtn:SetText("|cff26a6f2[Guild expense]|r")
             else
                 recBtn:SetText(chosen)
             end
@@ -1608,7 +1531,7 @@ function UI:CreateAssignModal()
             player = VM:NormalizeName(mainName),
             rawSender = recipNorm,
             attributedTo = VM:NormalizeName(mainName),
-            guildCategory = (recipNorm == "GUILD") and (STATE.selectedAssignGuildCat or "MEMBER") or nil,
+            guildCategory = (recipNorm == "GUILD") and (STATE.selectedAssignGuildCat or VM.Ledger.GUILD_EXPENSE) or nil,
             recipient = recipNorm,
             itemID = item.itemID,
             itemLink = item.itemLink or item.link,
@@ -1889,9 +1812,7 @@ function UI:RefreshRosterPicker(filter)
 
     if rosterPickerFrame.includeGuildOption then
         local guildOpts = {
-            { cat = "RAID", label = "|cff26a6f2[Guild — Raid]|r", searchKey = "guild bank raid" },
-            { cat = "MEMBER", label = "|cff26a6f2[Guild — Member]|r", searchKey = "guild bank member" },
-            { cat = "TABS", label = "|cff26a6f2[Guild — Tabs]|r", searchKey = "guild bank tabs" },
+            { cat = VM.Ledger.GUILD_EXPENSE, label = "|cff26a6f2[Guild expense]|r", searchKey = "guild bank expense" },
         }
         for _, gOpt in ipairs(guildOpts) do
             if filter == "" or gOpt.searchKey:find(filter, 1, true) then
@@ -3705,7 +3626,7 @@ function UI:RefreshRequests()
                     -- Line 1: Main info
                     if req.isGoldRequest then
                         local gAmt = tonumber(req.goldAmount or req.quotedTotalPrice or req.quotedUnitPrice) or 0
-                        local catLbl = (VM.Ledger and VM.Ledger.GetGuildCategoryLabel and VM.Ledger:GetGuildCategoryLabel(req.guildCategory)) or "Raid"
+                        local catLbl = (VM.Ledger and VM.Ledger.GetGuildCategoryLabel and VM.Ledger:GetGuildCategoryLabel(req.guildCategory)) or "Guild expense"
                         local catTag = string.format(" |cff26a6f2[%s]|r", catLbl)
                         if req.priceMode == "NEED_PAYOUT" then catTag = " |cffffd700[Guild Need payout]|r" end
                         local reasonTxt = (req.reason and req.reason ~= "") and (" — " .. req.reason) or ""
@@ -3733,8 +3654,7 @@ function UI:RefreshRequests()
                         end
 
                         if VM.Fulfillment:IsGuildPays(req) then
-                            local gpLbl = VM.Ledger:GetGuildCategoryLabel(req.guildCategory) or tostring(req.guildCategory)
-                            priceNote = string.format("  |cff26a6f2[Guild pays: %s]|r", gpLbl)
+                            priceNote = "  |cff26a6f2[Guild pays]|r"
                         end
                         local leftTag = prepLeftGuild and " |cffff4444[OFFICER GONE]|r" or ""
                         row.info:SetText(string.format("[%s]  %s  —  %dx %s%s%s%s",
@@ -3903,13 +3823,13 @@ function UI:RefreshRequests()
                             AddBtn("CoD came back", "COD_RETURNED", "active", THEME.gold, "The CoD mail came back unpaid: the request goes back to PREPARED with you and the charge is reversed.", nil, MORE)
                         else
                             AddBtn("Paid", "DEBT_PAID", "active", THEME.green, "The member paid the outstanding amount to you (recorded as their payment).")
-                            AddBtn("Write off debt", "DEBT_WRITEOFF", "active", THEME.red, "Write off the unpaid amount: charged to GUILD (Member), shown as unpaid on the member in the Ledger.", nil, MORE)
+                            AddBtn("Write off debt", "DEBT_WRITEOFF", "active", THEME.red, "Write off the unpaid amount: charged to GUILD, shown as unpaid on the member in the Ledger.", nil, MORE)
                         end
                     end
                     -- Guild pays: officers book the whole value as a guild expense (raid supplies and the like)
                     if isOff and VM.Fulfillment:CanSetGuildPays(req) then
                         AddBtn("Guild pays", "GUILD_PAYS", "active", THEME.gold,
-                            "The guild pays for this: the member owes nothing and the full value is booked on GUILD (Raid or Member). A payment already recorded here is removed.", 72, MORE)
+                            "The guild pays for this: the member owes nothing and the full value is booked on GUILD as a guild expense. A payment already recorded here is removed.", 72, MORE)
                     end
                     -- Refund: the member brought the item back (offered on delivered item requests)
                     if req.status == "FULFILLED" and isOff and not req.isGoldRequest and VM.Fulfillment:GetRefundInfo(req, custodyByReq, chargeIdx) then
@@ -4038,7 +3958,7 @@ function UI:BuildLedgerPanel(panel)
     addEntryBtn:SetScript("OnClick", function()
         UI:OpenGuildExpenseModal()
     end)
-    AttachHelp(addEntryBtn, "Log a guild expense (Raid / Member / Tabs), or gold a member gave you outside the Guild Bank.")
+    AttachHelp(addEntryBtn, "Log a guild expense, or gold a member gave you outside the Guild Bank.")
     panel.addEntryBtn = addEntryBtn
     panel.officerBar = officerBar
 
@@ -4231,11 +4151,13 @@ end
 
 local function LedgerTxMatchesSearch(tx, q)
     if q == "" then return true end
+    local cat = VM.Ledger:GetGuildCategoryLabel(tx.guildCategory)
+    cat = cat and cat:lower()
     if (tx.itemName and tx.itemName:lower():find(q, 1, true))
         or (tx.player and tx.player:lower():find(q, 1, true))
         or (tx.rawSender and tx.rawSender:lower():find(q, 1, true))
         or (tx.note and tx.note:lower():find(q, 1, true))
-        or (tx.guildCategory and tx.guildCategory:lower():find(q, 1, true))
+        or (cat and (cat:find(q, 1, true) or cat:gsub("%-", ""):find(q, 1, true)))
         or (tx.derivedKind and tx.derivedKind:lower():find(q, 1, true))
         or (tx.source == "WRITE_OFF" and ("write-off writeoff"):find(q, 1, true)) then
         return true

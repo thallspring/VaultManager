@@ -2,11 +2,14 @@ local _, VM = ...
 VM.Ledger = {}
 local Ledger = VM.Ledger
 
-Ledger.GUILD_CATEGORIES = { "RAID", "MEMBER", "TABS" }
+-- One category for everything the guild pays. RAID / MEMBER / TABS were separate up to 2.0.2: the codes
+-- stay valid in saved data and sync (older clients only know these), but all show as "Guild expense".
+-- New entries use GUILD_EXPENSE.
+Ledger.GUILD_EXPENSE = "MEMBER"
 Ledger.GUILD_CATEGORY_LABELS = {
-    RAID = "Raid",
-    MEMBER = "Member",
-    TABS = "Tabs",
+    RAID = "Guild expense",
+    MEMBER = "Guild expense",
+    TABS = "Guild expense",
     CLEANOUT = "Clean-out",
 }
 
@@ -90,7 +93,7 @@ function Ledger:RecordGoldFulfillment(req, officerName, customTimestamp)
     local now = time()
     local txTimestamp = customTimestamp or now
     local requesterNorm = VM:NormalizeName(req.requester)
-    local guildCat = self:NormalizeGuildCategory(req.guildCategory) or "RAID"
+    local guildCat = self:NormalizeGuildCategory(req.guildCategory) or self.GUILD_EXPENSE
     local mover = VM:NormalizeName((req.preparedBy and req.preparedBy ~= "") and req.preparedBy or officerName)
     if mover == "" then mover = requesterNorm end
     local tx = {
@@ -240,14 +243,14 @@ function Ledger:RecordWriteOff(req, officerName)
     return tx
 end
 
--- General officer guild expense / write-off under GUILD (categorized as RAID, MEMBER, or TABS)
+-- General officer guild expense / write-off under GUILD
 function Ledger:RecordGuildExpense(copperAmount, guildCategory, note, actorName)
     if not VM:IsOfficer() then return nil end
     local amount = math.floor(tonumber(copperAmount) or 0)
     if amount <= 0 then return nil end
 
     local now = time()
-    local cat = self:NormalizeGuildCategory(guildCategory) or "MEMBER"
+    local cat = self:NormalizeGuildCategory(guildCategory) or self.GUILD_EXPENSE
     local actor = (actorName and actorName ~= "") and VM:NormalizeName(actorName) or VM:GetPlayerName()
     local tx = {
         id = GenerateTxID("GOLD_EXP"),
@@ -279,7 +282,7 @@ function Ledger:RecordGuildExpense(copperAmount, guildCategory, note, actorName)
     return tx
 end
 
--- Automatic Guild Bank Tab purchase booking under GUILD (Tabs) with 48h duplicate protection
+-- Automatic Guild Bank Tab purchase booking under GUILD with 48h duplicate protection
 function Ledger:RecordTabPurchase(copperAmount, buyerName, customTimestamp, tabNumber)
     local amount = math.floor(tonumber(copperAmount) or 0)
     if amount <= 0 then return nil end
@@ -303,7 +306,7 @@ function Ledger:RecordTabPurchase(copperAmount, buyerName, customTimestamp, tabN
         player = "GUILD",
         rawSender = actor,
         attributedTo = "GUILD",
-        guildCategory = "TABS",
+        guildCategory = self.GUILD_EXPENSE,
         itemID = 0,
         itemLink = "GOLD",
         itemName = "Guild Bank Tab Purchase",
@@ -635,7 +638,7 @@ function Ledger:RecordDebtWriteOff(req, copperAmount, officerName)
         player = "GUILD",
         rawSender = member,
         attributedTo = "GUILD",
-        guildCategory = "MEMBER",
+        guildCategory = self.GUILD_EXPENSE,
         itemID = 0,
         itemLink = "GOLD",
         itemName = "Gold Withdrawal",
@@ -1118,7 +1121,7 @@ function Ledger:ReassignTransaction(txID, newPlayerName, guildCategory)
     tx.attributedTo = norm
     tx.player = norm
     if norm == "GUILD" then
-        tx.guildCategory = self:NormalizeGuildCategory(guildCategory) or tx.guildCategory or "MEMBER"
+        tx.guildCategory = self:NormalizeGuildCategory(guildCategory) or tx.guildCategory or self.GUILD_EXPENSE
     else
         tx.guildCategory = nil
     end
@@ -1144,7 +1147,7 @@ function Ledger:AssignUnattributed(txID, memberName, guildCategory)
     tx.player = norm
     tx.attributedTo = norm
     if norm == "GUILD" then
-        tx.guildCategory = self:NormalizeGuildCategory(guildCategory) or tx.guildCategory or "MEMBER"
+        tx.guildCategory = self:NormalizeGuildCategory(guildCategory) or tx.guildCategory or self.GUILD_EXPENSE
     else
         tx.guildCategory = nil
     end
@@ -1362,7 +1365,7 @@ end
 -- Returns member/account valuation:
 -- * Gold: exact copper
 -- * FFA (FREE) & WRITE_OFF OUT: 100% AH value on member
--- * % of AH OUT: rounded member price (chargedTotalPrice); remainder goes dynamically to GUILD (Member)
+-- * % of AH OUT: rounded member price (chargedTotalPrice); remainder goes dynamically to GUILD
 function Ledger:GetTransactionValue(tx, useHistorical, priceMode)
     if not tx then return 0 end
     if tx.isDerived and tx.derivedValue ~= nil then
@@ -1522,12 +1525,12 @@ function Ledger:GetAggregatedByMain(useHistorical, periodFilter, priceMode)
             local delta = self:GetGuildSubsidyDelta(tx, useHistorical, priceMode)
             if delta ~= 0 then
                 local guildGrp = EnsureGroup(groups, "GUILD")
-                -- Guild pays (officer choice on the request): the whole value is a guild expense in its category
-                local subCat, subNote = "MEMBER", string.format("Member subsidy (%d%% AH)", tx.pricePercent or 50)
+                -- Guild pays (officer choice on the request): the whole value is a guild expense
+                local subCat, subNote = self.GUILD_EXPENSE, string.format("Member subsidy (%d%% AH)", tx.pricePercent or 50)
                 local expCat = self:GetGuildPaysCategory(tx)
                 if expCat then
                     subCat = expCat
-                    subNote = "Guild expense (" .. (self:GetGuildCategoryLabel(expCat) or expCat) .. ")"
+                    subNote = "Guild pays"
                 end
                 if delta > 0 then
                     local subTx = {
@@ -1559,7 +1562,6 @@ function Ledger:GetAggregatedByMain(useHistorical, periodFilter, priceMode)
                         player = "GUILD",
                         rawSender = pNorm,
                         attributedTo = "GUILD",
-                        guildCategory = "MEMBER",
                         itemID = tx.itemID,
                         itemLink = tx.itemLink,
                         itemName = tx.itemName,

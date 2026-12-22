@@ -51,6 +51,12 @@ Decisions made with the user that still apply. Newest context first within each 
 * Unsold items: on the AH again, to a vendor, or back into the bank (evens out on GUILD).
 * Everything taken out stays listed until settled (user, 2026-12-22); worthless items can be marked **Destroy**: they leave the list and no gold is expected. The addon does not delete items itself.
 
+## Clean Out
+* Officers only (all officers and the Guild Master), including *Destroy* (user, 2026-12-22: they handle the bank equally).
+* Layout (user, 2026-12-22): tick items, then one *Withdraw* menu: For a vendor / For the AH / Destroy (no Vendor/AH button per line). What was taken out sits in its own *Taken out* window and as a personal Officer to-do task in Notices.
+* AH sales are read from the AH mails, *Sold for...* by hand as fallback; AH cut and lost deposits are deducted; everything is booked on GUILD (user, 2026-12-22).
+* Vault Manager never deletes items: Destroy books the withdrawal on GUILD and the officer deletes the items by hand.
+
 ## Withdrawals
 * An officer at the bank never withdraws before the session's bank log is read; requests already taken out are completed from the log first.
 

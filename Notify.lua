@@ -229,6 +229,14 @@ local function BuildTasks()
         if held > 0 then
             Add(t.officer, "o:held", string.format("You hold |cffffd700%s|r of member payments: deposit it in the Guild Bank.", VM:FormatMoney(held)))
         end
+        -- Personal: what this officer took out with Clean Out and has not sold, deleted or deposited yet
+        local co = VM.Cleanout and VM.Cleanout.GetTaskText and VM.Cleanout:GetTaskText()
+        if co then
+            table.insert(t.officer, { key = "o:cleanout", text = co, onClick = function()
+                N:Hide()
+                if VM.Cleanout.OpenTakenFrame then VM.Cleanout:OpenTakenFrame() end
+            end })
+        end
         local reset = VM.IsGuildMaster and VM:IsGuildMaster() and VM.GetPendingReset and VM:GetPendingReset()
         if reset then
             Add(t.officer, "o:reset", string.format("A guild-wide reset requested by %s waits for your approval (Settings).", tostring(reset.by or "an officer")))
@@ -449,6 +457,13 @@ local function GetRow(i, child)
         r.text = child:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         r.text:SetJustifyH("LEFT")
         if r.text.SetWordWrap then r.text:SetWordWrap(true) end
+        -- Click area for tasks that open something (e.g. the Clean Out list)
+        r.click = CreateFrame("Button", nil, child)
+        r.click:SetAllPoints(r.text)
+        r.click:SetScript("OnClick", function(selfBtn) if selfBtn.onClick then selfBtn.onClick() end end)
+        r.click:SetScript("OnEnter", function(selfBtn) if selfBtn.onClick then r.text:SetTextColor(0.6, 0.85, 1) end end)
+        r.click:SetScript("OnLeave", function() r.text:SetTextColor(1, 1, 1) end)
+        r.click:Hide()
         rows[i] = r
     end
     return r
@@ -465,7 +480,7 @@ function N:Render()
         table.insert(entries, { header = true, text = string.format("|cff%s%s|r", SECTION_COLORS[key], title) })
         for _, e in ipairs(list) do
             if isTask then
-                table.insert(entries, { task = true, text = e.text })
+                table.insert(entries, { task = true, text = e.text, onClick = e.onClick })
             else
                 table.insert(entries, { news = e })
             end
@@ -483,6 +498,8 @@ function N:Render()
         local r = GetRow(i, child)
         r.time:ClearAllPoints()
         r.text:ClearAllPoints()
+        r.click.onClick = e.onClick
+        r.click:SetShown(e.onClick ~= nil)
         if e.header then
             if i > 1 then y = y + 4 end
             r.time:SetText("")
@@ -510,7 +527,7 @@ function N:Render()
         local h = tonumber(r.text.GetStringHeight and r.text:GetStringHeight()) or 14
         y = y + math.max(14, h) + (e.header and 4 or 8)
     end
-    for i = n + 1, #rows do rows[i].time:Hide(); rows[i].text:Hide() end
+    for i = n + 1, #rows do rows[i].time:Hide(); rows[i].text:Hide(); rows[i].click:Hide() end
     child:SetHeight(math.max(10, y))
     if n == 0 then frame.empty:Show() else frame.empty:Hide() end
     self:FitHeight(y)

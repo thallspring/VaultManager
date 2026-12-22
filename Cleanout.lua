@@ -109,6 +109,7 @@ function C:GetState()
     s.ah = s.ah or {}         -- [itemID] = count taken out for the AH and not sold, sent to a vendor or returned yet
     s.posted = s.posted or {} -- auctions running: { id, count, deposit, at }
     s.returns = s.returns or {} -- AH items put back into the bank, waiting for their bank log entry: { id, count, at }
+    s.destroy = s.destroy or {} -- [itemID] = count taken out to be destroyed, still in the bags (the officer deletes it)
     local now = time()
     for i = #s.posted, 1, -1 do
         if now - (tonumber(s.posted[i].at) or 0) > 30 * 86400 then table.remove(s.posted, i) end
@@ -341,7 +342,11 @@ function C:Withdraw(selected, onDone)
             byTab[c.tab] = {}
             table.insert(tabs, c.tab)
         end
-        byTab[c.tab][c.itemID] = (c.mode == "AH" or c.canVendor == false) and "AH" or "VENDOR"
+        if c.mode == "DESTROY" then
+            byTab[c.tab][c.itemID] = "DESTROY"
+        else
+            byTab[c.tab][c.itemID] = (c.mode == "AH" or c.canVendor == false) and "AH" or "VENDOR"
+        end
     end
     table.sort(tabs)
     if #tabs == 0 then
@@ -350,7 +355,7 @@ function C:Withdraw(selected, onDone)
     end
 
     local s = self:GetState()
-    local run = { stacks = 0, items = 0, value = 0, ahItems = 0 }
+    local run = { stacks = 0, items = 0, value = 0, ahItems = 0, destroyItems = 0 }
     -- Every stack of this run is matched against log entries that arrive after the run started (another
     -- member's client may book the bank log before the stack shows up in our bags)
     local runStart = time()
@@ -362,7 +367,10 @@ function C:Withdraw(selected, onDone)
         self.busy = false
         if msg then VM:Print(msg) end
         if run.stacks > 0 then
-            local vendorItems = run.items - run.ahItems
+            local vendorItems = run.items - run.ahItems - run.destroyItems
+            if run.destroyItems > 0 then
+                VM:Print(string.format("Clean Out: took %d item(s) out to destroy. Delete them from your bags; they are booked on the guild.", run.destroyItems))
+            end
             if vendorItems > 0 then
                 VM:Print(string.format("Clean Out: took %d item(s) out for a vendor (vendor value %s). Sell them with |cff26a6f2Sell clean-out items|r, then deposit the gold here.",
                     vendorItems, VM:FormatMoney(run.value)))
@@ -380,9 +388,13 @@ function C:Withdraw(selected, onDone)
     local function WaitArrival(st, bag, bslot, n)
         local link = BagSlotInfo(bag, bslot)
         if LinkID(link) == st.id then
-            local forAH = byTab[tab][st.id] == "AH"
-            table.insert(s.items, { id = st.id, count = st.count, at = runStart, ah = forAH or nil })
-            if forAH then
+            local mode = byTab[tab][st.id]
+            local forAH = mode == "AH"
+            table.insert(s.items, { id = st.id, count = st.count, at = runStart, ah = forAH or nil, destroy = (mode == "DESTROY") or nil })
+            if mode == "DESTROY" then
+                s.destroy[st.id] = (tonumber(s.destroy[st.id]) or 0) + st.count
+                run.destroyItems = run.destroyItems + st.count
+            elseif forAH then
                 s.ah[st.id] = (tonumber(s.ah[st.id]) or 0) + st.count
                 run.ahItems = run.ahItems + st.count
             else
@@ -631,6 +643,21 @@ function C:GetTakenItems()
             })
         end
     end
+    -- To destroy: shown until it is gone from the bags (the officer deletes it)
+    for id, n in pairs(s.destroy) do
+        n = math.min(tonumber(n) or 0, BagCount(id))
+        if n > 0 then
+            s.destroy[id] = n
+            local name, link = ItemInfo(id)
+            table.insert(list, {
+                kind = "DESTROY", id = id, total = n, posted = 0, inBags = n,
+                name = name or ("Item " .. id), link = link, ahUnit = VM:GetItemAHPrice(id, link),
+                canVendor = VM:GetItemVendorPrice(id) ~= nil,
+            })
+        else
+            s.destroy[id] = nil
+        end
+    end
     for _, it in ipairs(self:GetAHItems()) do
         it.kind = "AH"
         it.canVendor = VM:GetItemVendorPrice(it.id) ~= nil
@@ -643,10 +670,43 @@ function C:GetTakenItems()
     return list
 end
 
-local function Pool(s, kind) return (kind == "VENDOR") and s.sell or s.ah end
+local function Pool(s, kind)
+    if kind == "VENDOR" then return s.sell end
+    if kind == "DESTROY" then return s.destroy end
+    return s.ah
+end
+
+-- Counts for the Notices task and the "Taken out" button: vendor, AH, destroy item counts and sale gold
+function C:GetTakenSummary()
+    local r = { vendor = 0, ah = 0, destroy = 0, lines = 0, saleGold = 0 }
+    if not VM.db or not VM:IsOfficer() then return r end
+    for _, it in ipairs(self:GetTakenItems()) do
+        r.lines = r.lines + 1
+        if it.kind == "VENDOR" then r.vendor = r.vendor + it.total
+        elseif it.kind == "DESTROY" then r.destroy = r.destroy + it.total
+        else r.ah = r.ah + it.total end
+    end
+    local s = self:GetState()
+    r.saleGold = math.max(0, s and tonumber(s.saleGold) or 0)
+    return r
+end
+
+-- One line for the Notices task, nil when nothing is open
+function C:GetTaskText()
+    local r = self:GetTakenSummary()
+    local parts = {}
+    if r.vendor > 0 then table.insert(parts, string.format("%d item(s) to sell at a vendor", r.vendor)) end
+    if r.ah > 0 then table.insert(parts, string.format("%d for the AH", r.ah)) end
+    if r.destroy > 0 then table.insert(parts, string.format("%d to delete from your bags", r.destroy)) end
+    if r.saleGold > 0 then table.insert(parts, VM:FormatMoney(r.saleGold) .. " sale gold to deposit") end
+    if #parts == 0 then return nil end
+    return "Clean Out: " .. table.concat(parts, ", ") .. ". Click to see the list."
+end
 
 local function Refresh()
     if C.RefreshFrame then C:RefreshFrame(true) end
+    if C.RefreshTakenFrame then C:RefreshTakenFrame() end
+    if VM.Notices and VM.Notices.RequestCheck then VM.Notices:RequestCheck() end
     if C.RefreshAHPanel then C:RefreshAHPanel() end
     if VM.UI and VM.UI.RefreshAll then VM.UI:RefreshAll() end
 end
@@ -859,6 +919,8 @@ function C:MarkDestroyed(id, kind)
     end
     pool[id] = (tonumber(pool[id]) or 0) - n
     if pool[id] <= 0 then pool[id] = nil end
+    local left = math.min(n, BagCount(id))
+    if left > 0 then s.destroy[id] = (tonumber(s.destroy[id]) or 0) + left end
     VM:Print(string.format("Clean Out: %dx %s marked as destroyed. Delete it from your bags yourself.", n, ItemInfo(id) or ("Item " .. id)))
     Refresh()
 end
@@ -1023,6 +1085,7 @@ function C:Reconcile()
                 if IsGoldTx(tx) then note = "Clean-out: sale"
                 elseif isIn then note = "Clean-out: back in the bank"
                 elseif p.ah then note = "Clean-out (for the AH)"
+                elseif p.destroy then note = "Clean-out (destroyed)"
                 else note = "Clean-out (sold to a vendor)" end
                 BookOnGuild(tx, note)
                 changed = changed + 1
@@ -1050,7 +1113,7 @@ function C:CreateFrame()
     local w = W()
     local THEME = w.THEME
     frame = CreateFrame("Frame", "VaultManagerCleanoutFrame", UIParent, "BackdropTemplate")
-    frame:SetSize(520, 470)
+    frame:SetSize(520, 440)
     frame:SetPoint("CENTER")
     -- Always in front of the main window (which is DIALOG and raises itself on click)
     frame:SetFrameStrata("FULLSCREEN_DIALOG")
@@ -1065,7 +1128,6 @@ function C:CreateFrame()
     frame:Hide()
     if UISpecialFrames then table.insert(UISpecialFrames, "VaultManagerCleanoutFrame") end
     frame.selected = {}
-    frame.modes = {}
 
     local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     title:SetPoint("TOPLEFT", 12, -12)
@@ -1102,16 +1164,13 @@ function C:CreateFrame()
     closeBtn:SetPoint("TOPRIGHT", -10, -10)
     closeBtn:SetScript("OnClick", function() frame:Hide() end)
 
-    local sub = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    sub:SetPoint("TOPLEFT", 12, -36)
-    sub:SetPoint("TOPRIGHT", -12, -36)
-    sub:SetJustifyH("LEFT")
-    sub:SetText("Pick Vendor or AH per line, take the items out, sell them and deposit the gold. Everything is booked on the guild. Requested items and Guild Needs are not listed.")
-    frame.sub = sub
+    local helpBtn = w.CreateModernButton(frame, 22, 22, "?", THEME.accent)
+    helpBtn:SetPoint("RIGHT", closeBtn, "LEFT", -4, 0)
+    w.AttachHelp(helpBtn, "Tick the items, then Withdraw: for a vendor, for the AH or to destroy. Everything is booked on the guild, not on you. Requested items and Guild Needs are not listed. What you took out and still have to sell or deposit is under Taken out and in Notices.")
 
     -- Tab choice and select all / none
     local tabLbl = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    tabLbl:SetPoint("TOPLEFT", 12, -70)
+    tabLbl:SetPoint("TOPLEFT", 12, -44)
     tabLbl:SetText("Tabs:")
     local tabBtn = w.CreateModernButton(frame, 150, 22, "All tabs", THEME.accent)
     tabBtn:SetPoint("LEFT", tabLbl, "RIGHT", 6, 0)
@@ -1130,7 +1189,7 @@ function C:CreateFrame()
     frame.allItemsBtn = allItemsBtn
 
     local noneBtn = w.CreateModernButton(frame, 60, 22, "None", THEME.accent)
-    noneBtn:SetPoint("TOPRIGHT", -12, -66)
+    noneBtn:SetPoint("TOPRIGHT", -12, -40)
     noneBtn:SetScript("OnClick", function() C:SelectAll(false) end)
     local allBtn = w.CreateModernButton(frame, 60, 22, "All", THEME.accent)
     allBtn:SetPoint("RIGHT", noneBtn, "LEFT", -6, 0)
@@ -1139,60 +1198,33 @@ function C:CreateFrame()
     selLbl:SetPoint("RIGHT", allBtn, "LEFT", -6, 0)
     selLbl:SetText("Select:")
 
-    frame.scroll = w.CreateScrollArea(frame, -94, 104)
+    frame.scroll = w.CreateScrollArea(frame, -70, 72)
     frame.scroll.content:SetSize(480, 1)
-    frame.scroll.ahRows = {}
-    frame.scroll.ahHeader = frame.scroll.content:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    frame.scroll.bankHeader = frame.scroll.content:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 
     local summary = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    summary:SetPoint("BOTTOMLEFT", 12, 80)
-    summary:SetPoint("BOTTOMRIGHT", -12, 80)
+    summary:SetPoint("BOTTOMLEFT", 12, 50)
+    summary:SetPoint("BOTTOMRIGHT", -12, 50)
     summary:SetJustifyH("LEFT")
     frame.summary = summary
 
-    local pending = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    pending:SetPoint("BOTTOMLEFT", 12, 62)
-    pending:SetPoint("BOTTOMRIGHT", -12, 62)
-    pending:SetJustifyH("LEFT")
-    frame.pending = pending
-
-    local wdBtn = w.CreateModernButton(frame, 140, 26, "Withdraw Selected", THEME.accent)
+    -- One Withdraw button with a menu: for a vendor, for the AH, to destroy
+    local wdBtn = w.CreateModernButton(frame, 150, 26, "Withdraw  |cff26a6f2v|r", THEME.accent)
     wdBtn:SetPoint("BOTTOMLEFT", 12, 14)
-    w.AttachHelp(wdBtn, "Takes the selected stacks out of the open Guild Bank into your bags (whole stacks, one at a time).")
-    wdBtn:SetScript("OnClick", function()
-        local sel = {}
-        for _, c in ipairs(frame.list or {}) do
-            if C:IsSelected(c) then
-                c.mode = C:GetMode(c)
-                table.insert(sel, c)
-            end
-        end
-        C:Withdraw(sel, function() C:RefreshFrame() end)
-        C:RefreshFrame()
-    end)
+    w.AttachHelp(wdBtn, "Takes the ticked stacks out of the open Guild Bank into your bags (whole stacks, one at a time). Choose what happens to them: vendor, AH or destroy.")
+    wdBtn:SetScript("OnClick", function() C:ToggleWithdrawMenu() end)
     frame.wdBtn = wdBtn
 
-    local sellBtn = w.CreateModernButton(frame, 150, 26, "Sell clean-out items", THEME.green)
-    sellBtn:SetPoint("LEFT", wdBtn, "RIGHT", 8, 0)
-    w.AttachHelp(sellBtn, "At a vendor: sells only the items Clean Out took out of the Guild Bank.")
-    sellBtn:SetScript("OnClick", function() C:Sell(function() C:RefreshFrame() end) end)
-    frame.sellBtn = sellBtn
-
-    local depBtn = w.CreateModernButton(frame, 160, 26, "Deposit sale gold", THEME.green)
-    depBtn:SetPoint("LEFT", sellBtn, "RIGHT", 8, 0)
-    w.AttachHelp(depBtn, "At the Guild Bank: deposits the gold from the sale. It is booked on the guild, not as your donation.")
-    depBtn:SetScript("OnClick", function() C:DepositSaleGold() C:RefreshFrame() end)
-    frame.depBtn = depBtn
-
-    local hint = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    hint:SetPoint("BOTTOMLEFT", 12, 46)
-    hint:SetPoint("BOTTOMRIGHT", -12, 46)
-    hint:SetJustifyH("LEFT")
-    frame.hint = hint
+    local takenBtn = w.CreateModernButton(frame, 150, 26, "Taken out", THEME.green)
+    takenBtn:SetPoint("BOTTOMRIGHT", -12, 14)
+    w.AttachHelp(takenBtn, "What you took out and still have to sell, delete or deposit.")
+    takenBtn:SetScript("OnClick", function() C:ToggleTakenFrame() end)
+    frame.takenBtn = takenBtn
 
     frame:SetScript("OnShow", function() C:RefreshFrame() end)
-    frame:SetScript("OnHide", function() if frame.picker then frame.picker:Hide() end end)
+    frame:SetScript("OnHide", function()
+        if frame.picker then frame.picker:Hide() end
+        if frame.wdMenu then frame.wdMenu:Hide() end
+    end)
 end
 
 function C:SelectAll(on)
@@ -1281,19 +1313,6 @@ function C:RefreshTabPicker()
     p:SetSize(260, 44 + math.max(1, #tabs) * 22)
 end
 
-function C:GetMode(c)
-    if c.canVendor == false then return "AH" end
-    local m = frame and frame.modes and frame.modes[c.key]
-    return m or c.defaultMode or "VENDOR"
-end
-
-function C:SetMode(c, mode)
-    if not frame or not c then return end
-    if c.canVendor == false then mode = "AH" end
-    frame.modes = frame.modes or {}
-    frame.modes[c.key] = (mode == "AH") and "AH" or "VENDOR"
-end
-
 function C:IsSelected(c)
     local v = frame and frame.selected[c.key]
     if v == nil then return c.defaultOn == true end
@@ -1320,24 +1339,12 @@ local function CreateRow(content)
 
     row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     row.name:SetPoint("LEFT", 26, 0)
-    row.name:SetWidth(200)
+    row.name:SetWidth(210)
     row.name:SetJustifyH("LEFT")
 
-    -- Vendor or AH for this line
-    row.modeBtn = w.CreateModernButton(row, 50, 18, "Vendor", THEME.accent)
-    row.modeBtn:SetPoint("RIGHT", -4, 0)
-    row.modeBtn:SetScript("OnClick", function()
-        local c = row.cand
-        if not c then return end
-        C:SetMode(c, (C:GetMode(c) == "AH") and "VENDOR" or "AH")
-        if frame then frame.selected[c.key] = true end
-        C:RefreshFrame(true)
-    end)
-    w.AttachHelp(row.modeBtn, "Click to switch between selling this at a vendor and on the AH.")
-
     row.info = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    row.info:SetPoint("RIGHT", row.modeBtn, "LEFT", -6, 0)
-    row.info:SetWidth(200)
+    row.info:SetPoint("RIGHT", -6, 0)
+    row.info:SetWidth(240)
     row.info:SetJustifyH("RIGHT")
 
     row:SetScript("OnEnter", function(selfRow)
@@ -1353,7 +1360,7 @@ local function CreateRow(content)
             GameTooltip:AddLine("Nobody in the guild has an AH price for this item.", 1, 0.67, 0, true)
         end
         if c.canVendor == false then
-            GameTooltip:AddLine("A vendor does not buy this item: AH only.", 1, 0.67, 0, true)
+            GameTooltip:AddLine("A vendor does not buy this item: with Withdraw > For a vendor it goes on your AH list.", 1, 0.67, 0, true)
         end
         -- The row shows totals for the whole amount; per item here
         if (c.count or 1) > 1 then
@@ -1439,6 +1446,21 @@ if StaticPopupDialogs then
         hideOnEscape = true,
         preferredIndex = 3,
     }
+    StaticPopupDialogs["VAULTMANAGER_CLEANOUT_WITHDRAW_DESTROY"] = {
+        text = "Clean Out: take out and destroy?\n\n%s\n\nThe items are booked on the guild. Vault Manager does not delete anything: delete them from your bags yourself.",
+        button1 = "Take out",
+        button2 = "Cancel",
+        OnAccept = function(self, data)
+            if data and data.sel then
+                C:Withdraw(data.sel, function() C:RefreshFrame() C:RefreshTakenFrame() end)
+                C:RefreshFrame(true)
+            end
+        end,
+        timeout = 0,
+        whileDead = true,
+        hideOnEscape = true,
+        preferredIndex = 3,
+    }
     StaticPopupDialogs["VAULTMANAGER_CLEANOUT_SOLD"] = {
         text = "Clean Out: what did you get for\n%s?\n\nGold after the AH cut (for example 12.5):",
         button1 = "Save",
@@ -1472,52 +1494,7 @@ function C:RefreshFrame(keepList)
     frame.allItemsBtn:SetText(self:IsShowAll() and "Under limit only" or "Show all items")
     local content = frame.scroll.content
     for _, r in ipairs(frame.scroll.rows) do r:Hide() end
-    for _, r in ipairs(frame.scroll.ahRows) do r:Hide() end
-    frame.scroll.ahHeader:Hide()
-    frame.scroll.bankHeader:Hide()
     local y, selStacks, selItems, selAH, selVendor = 0, 0, 0, 0, 0
-    local selAHItems = 0
-
-    -- Everything taken out and not settled yet (vendor and AH)
-    local ahItems = self:GetTakenItems()
-    if #ahItems > 0 then
-        frame.scroll.ahHeader:ClearAllPoints()
-        frame.scroll.ahHeader:SetPoint("TOPLEFT", 4, -y - 4)
-        frame.scroll.ahHeader:SetText("|cffffd100Taken out, not settled yet|r")
-        frame.scroll.ahHeader:Show()
-        y = y + 18
-        for i, it in ipairs(ahItems) do
-            local row = frame.scroll.ahRows[i]
-            if not row then
-                row = CreateAHRow(content)
-                frame.scroll.ahRows[i] = row
-            end
-            row.item = it
-            row:ClearAllPoints()
-            row:SetPoint("TOPLEFT", 0, -y)
-            local where = { it.kind == "AH" and "|cffffd100AH|r" or "vendor" }
-            if it.posted > 0 then table.insert(where, it.posted .. " on the AH") end
-            if it.inBags < it.total - it.posted then table.insert(where, it.inBags .. " in bags") end
-            row.name:SetText(string.format("%dx %s |cff999999(%s)|r", it.total, it.link or it.name, table.concat(where, ", ")))
-            row.soldBtn:SetShown(it.kind == "AH")
-            if it.kind == "AH" then
-                row.vendorBtn:SetText("Vendor")
-                row.vendorBtn:SetModernEnabled(it.inBags > 0 and it.canVendor)
-            else
-                row.vendorBtn:SetText("AH")
-                row.vendorBtn:SetModernEnabled(true)
-            end
-            row.bankBtn:SetModernEnabled(it.inBags > 0 and IsBankOpen() and not self.busy)
-            row.destroyBtn:SetModernEnabled(it.total - it.posted > 0)
-            row:Show()
-            y = y + ROW_H
-        end
-        frame.scroll.bankHeader:ClearAllPoints()
-        frame.scroll.bankHeader:SetPoint("TOPLEFT", 4, -y - 4)
-        frame.scroll.bankHeader:SetText("|cffffd100In the Guild Bank|r")
-        frame.scroll.bankHeader:Show()
-        y = y + 18
-    end
 
     for i, c in ipairs(list) do
         local row = frame.scroll.rows[i]
@@ -1532,16 +1509,12 @@ function C:RefreshFrame(keepList)
         row:SetPoint("TOPLEFT", 0, -y)
         local on = self:IsSelected(c)
         row.cb:SetChecked(on)
-        local mode = self:GetMode(c)
-        row.modeBtn:SetText(mode == "AH" and "|cffffd100AH|r" or "Vendor")
-        row.modeBtn:SetModernEnabled(c.canVendor ~= false)
         row.name:SetText(string.format("%dx %s", c.count, c.link or c.name))
         local ahTxt = c.ahUnit and ("AH " .. VM:FormatMoneyShort(c.ahUnit * c.count)) or "|cffffaa00no AH price|r"
         row.info:SetText(string.format("|cff999999%s|r  %s  vendor %s", (VM.GetTabDisplayName and VM:GetTabDisplayName(c.tab)) or ("Tab " .. c.tab),
             ahTxt, VM:FormatMoneyShort((c.vendorUnit or 0) * c.count)))
         row:Show()
         if on then
-            if mode == "AH" then selAHItems = selAHItems + c.count end
             selStacks = selStacks + 1
             selItems = selItems + c.count
             selAH = selAH + (c.ahUnit or c.vendorUnit or 0) * c.count
@@ -1555,31 +1528,255 @@ function C:RefreshFrame(keepList)
         frame.summary:SetText(self:GetTabFilter() and "Nothing on the chosen tabs is worth less than that (from the last scan)."
             or "Nothing in the Guild Bank is worth less than that (from the last scan).")
     else
-        frame.summary:SetText(string.format("Selected: %d item(s) of %d kind(s)%s. AH value %s, vendor pays %s.",
-            selItems, selStacks, selAHItems > 0 and string.format(" (%d for the AH)", selAHItems) or "",
-            VM:FormatMoneyShort(selAH), VM:FormatMoneyShort(selVendor)))
+        frame.summary:SetText(string.format("Selected: %d item(s) of %d kind(s). AH value %s, vendor pays %s.",
+            selItems, selStacks, VM:FormatMoneyShort(selAH), VM:FormatMoneyShort(selVendor)))
     end
+    frame.selCount = selStacks
+
+    local bankOpen = IsBankOpen()
+    frame.wdBtn:SetModernEnabled(bankOpen and not self.busy and selStacks > 0)
+    if self.busy then
+        frame.wdBtn:SetText("Withdrawing...")
+    else
+        frame.wdBtn:SetText(bankOpen and "Withdraw  |cff26a6f2v|r" or "Withdraw (at the bank)")
+    end
+    if frame.wdMenu and (not bankOpen or self.busy or selStacks == 0) then frame.wdMenu:Hide() end
+    local sum = self:GetTakenSummary()
+    local n = sum.vendor + sum.ah + sum.destroy
+    frame.takenBtn:SetText(n > 0 and string.format("Taken out (%d)", n) or (sum.saleGold > 0 and "Taken out (gold)" or "Taken out"))
+    frame.takenBtn:SetModernEnabled(n > 0 or sum.saleGold > 0)
+end
+
+-- Withdraw menu: the ticked lines go out for a vendor, for the AH or to be destroyed
+function C:GetSelected(mode)
+    local sel = {}
+    for _, c in ipairs((frame and frame.list) or {}) do
+        if self:IsSelected(c) then
+            c.mode = mode
+            table.insert(sel, c)
+        end
+    end
+    return sel
+end
+
+function C:WithdrawAs(mode)
+    if frame and frame.wdMenu then frame.wdMenu:Hide() end
+    local sel = self:GetSelected(mode)
+    if #sel == 0 then
+        VM:Print("Nothing selected.")
+        return
+    end
+    if mode == "DESTROY" then
+        local items, value = 0, 0
+        for _, c in ipairs(sel) do
+            items = items + c.count
+            value = value + (c.ahUnit or c.vendorUnit or 0) * c.count
+        end
+        if StaticPopup_Show then
+            StaticPopup_Show("VAULTMANAGER_CLEANOUT_WITHDRAW_DESTROY", string.format("%d item(s) of %d kind(s), worth %s", items, #sel, VM:FormatMoney(value)), nil, { sel = sel })
+            return
+        end
+    end
+    self:Withdraw(sel, function() C:RefreshFrame() C:RefreshTakenFrame() end)
+    self:RefreshFrame(true)
+end
+
+function C:ToggleWithdrawMenu()
+    if not frame then return end
+    local m = frame.wdMenu
+    if m and m:IsShown() then m:Hide() return end
+    local w = W()
+    local THEME = w.THEME
+    if not m then
+        m = CreateFrame("Frame", nil, frame, "BackdropTemplate")
+        m:SetFrameStrata("FULLSCREEN_DIALOG")
+        m:SetFrameLevel(frame:GetFrameLevel() + 20)
+        m:EnableMouse(true)
+        m:SetSize(166, 86)
+        w.ApplyModernBackdrop(m, THEME.bg, THEME.accent)
+        local opts = {
+            { "For a vendor", "VENDOR", THEME.accent, "Sell them at any vendor with Sell clean-out items. Items a vendor does not buy go on your AH list." },
+            { "For the AH", "AH", THEME.accent, "Post them at the auction house (Vault Manager lists them there); the sales are read from your mail." },
+            { "Destroy", "DESTROY", THEME.red, "Worthless items: delete them from your bags yourself. Asks first." },
+        }
+        for i, o in ipairs(opts) do
+            local b = w.CreateModernButton(m, 150, 22, o[1], o[3])
+            b:SetPoint("TOPLEFT", 8, -8 - (i - 1) * 25)
+            w.AttachHelp(b, o[4])
+            b:SetScript("OnClick", function() C:WithdrawAs(o[2]) end)
+        end
+        frame.wdMenu = m
+    end
+    m:ClearAllPoints()
+    m:SetPoint("BOTTOMLEFT", frame.wdBtn, "TOPLEFT", 0, 4)
+    m:Show()
+end
+
+--------------------------------------------------------------------------------
+-- "Taken out" window: what this officer took out and has not settled yet
+--------------------------------------------------------------------------------
+local takenFrame
+
+function C:CreateTakenFrame()
+    local w = W()
+    local THEME = w.THEME
+    local f = CreateFrame("Frame", "VaultManagerCleanoutTakenFrame", UIParent, "BackdropTemplate")
+    f:SetSize(520, 320)
+    f:SetPoint("CENTER")
+    f:SetFrameStrata("FULLSCREEN_DIALOG")
+    f:SetFrameLevel(60)
+    f:SetClampedToScreen(true)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    w.ApplyModernBackdrop(f, THEME.bg, THEME.accent)
+    f:Hide()
+    if UISpecialFrames then table.insert(UISpecialFrames, "VaultManagerCleanoutTakenFrame") end
+
+    local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    title:SetPoint("TOPLEFT", 12, -12)
+    title:SetText("|cff26a6f2Clean Out|r — taken out, not settled yet")
+    local closeBtn = w.CreateModernButton(f, 22, 22, "X", THEME.red)
+    closeBtn:SetPoint("TOPRIGHT", -10, -10)
+    closeBtn:SetScript("OnClick", function() f:Hide() end)
+    local helpBtn = w.CreateModernButton(f, 22, 22, "?", THEME.accent)
+    helpBtn:SetPoint("RIGHT", closeBtn, "LEFT", -4, 0)
+    w.AttachHelp(helpBtn, "Vendor items: sell them with Sell clean-out items at any vendor. AH items: post them at the auction house; sales are read from your mail, or use Sold for... Destroy items stay here until you deleted them. Bank puts what is in your bags back into the open Guild Bank. At the end deposit the sale gold at the bank.")
+
+    f.scroll = w.CreateScrollArea(f, -40, 72)
+    f.scroll.content:SetSize(480, 1)
+
+    f.pending = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    f.pending:SetPoint("BOTTOMLEFT", 12, 50)
+    f.pending:SetPoint("BOTTOMRIGHT", -12, 50)
+    f.pending:SetJustifyH("LEFT")
+
+    f.sellBtn = w.CreateModernButton(f, 160, 26, "Sell clean-out items", THEME.green)
+    f.sellBtn:SetPoint("BOTTOMLEFT", 12, 14)
+    w.AttachHelp(f.sellBtn, "At a vendor: sells only the items Clean Out took out for a vendor.")
+    f.sellBtn:SetScript("OnClick", function() C:Sell(function() C:RefreshFrame(true) C:RefreshTakenFrame() end) end)
+
+    f.depBtn = w.CreateModernButton(f, 160, 26, "Deposit sale gold", THEME.green)
+    f.depBtn:SetPoint("LEFT", f.sellBtn, "RIGHT", 8, 0)
+    w.AttachHelp(f.depBtn, "At the Guild Bank: deposits the gold from the sales. It is booked on the guild, not as your donation.")
+    f.depBtn:SetScript("OnClick", function() C:DepositSaleGold() C:RefreshFrame(true) C:RefreshTakenFrame() end)
+
+    f:SetScript("OnShow", function() C:RefreshTakenFrame() end)
+    takenFrame = f
+end
+
+-- Beside the Clean Out window when it is open, else beside the main window
+function C:PlaceTakenFrame()
+    if not takenFrame then return end
+    takenFrame:ClearAllPoints()
+    if frame and frame:IsShown() == true then
+        local screenH = (GetScreenHeight and GetScreenHeight()) or 1080
+        local bottom = tonumber(frame.GetBottom and frame:GetBottom()) or 0
+        if bottom > 330 or bottom == 0 then
+            takenFrame:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 0, -4)
+        else
+            takenFrame:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 0, 4)
+        end
+        return
+    end
+    local main = _G.VaultManagerMainFrame
+    if main and main.IsShown and main:IsShown() == true then
+        takenFrame:SetPoint("TOPLEFT", main, "TOPRIGHT", 4, 0)
+    else
+        takenFrame:SetPoint("CENTER")
+    end
+end
+
+function C:OpenTakenFrame()
+    if not VM:IsOfficer() then
+        VM:Print("Clean Out is for officers.")
+        return
+    end
+    if not W() then return end
+    if not takenFrame then self:CreateTakenFrame() end
+    if not takenFrame:IsShown() then
+        self:PlaceTakenFrame()
+        takenFrame:Show()
+    end
+    if takenFrame.Raise then takenFrame:Raise() end
+    self:RefreshTakenFrame()
+end
+
+function C:ToggleTakenFrame()
+    if takenFrame and takenFrame:IsShown() then takenFrame:Hide() else self:OpenTakenFrame() end
+end
+
+function C:RefreshTakenFrame()
+    local f = takenFrame
+    if not f or not f:IsShown() then return end
+    if not VM:IsOfficer() then f:Hide() return end
+    local w = W()
+    local THEME = w.THEME
+    local items = self:GetTakenItems()
+    local content = f.scroll.content
+    for _, r in ipairs(f.scroll.rows) do r:Hide() end
+    local y = 0
+    for i, it in ipairs(items) do
+        local row = f.scroll.rows[i]
+        if not row then
+            row = CreateAHRow(content)
+            f.scroll.rows[i] = row
+        end
+        row.item = it
+        local bg = (i % 2 == 0) and THEME.rowEven or THEME.rowOdd
+        row:SetBackdropColor(bg[1], bg[2], bg[3], bg[4])
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", 0, -y)
+        local where
+        if it.kind == "AH" then
+            where = { "|cffffd100AH|r" }
+            if it.posted > 0 then table.insert(where, it.posted .. " on the AH") end
+        elseif it.kind == "DESTROY" then
+            where = { "|cffff5555delete|r" }
+        else
+            where = { "vendor" }
+        end
+        if it.kind ~= "DESTROY" and it.inBags < it.total - it.posted then table.insert(where, it.inBags .. " in bags") end
+        row.name:SetText(string.format("%dx %s |cff999999(%s)|r", it.total, it.link or it.name, table.concat(where, ", ")))
+        row.soldBtn:SetShown(it.kind == "AH")
+        row.vendorBtn:SetShown(it.kind ~= "DESTROY")
+        row.destroyBtn:SetShown(it.kind ~= "DESTROY")
+        if it.kind == "AH" then
+            row.vendorBtn:SetText("Vendor")
+            row.vendorBtn:SetModernEnabled(it.inBags > 0 and it.canVendor)
+        else
+            row.vendorBtn:SetText("AH")
+            row.vendorBtn:SetModernEnabled(true)
+        end
+        row.bankBtn:SetModernEnabled(it.inBags > 0 and IsBankOpen() and not self.busy)
+        row.destroyBtn:SetModernEnabled(it.total - it.posted > 0)
+        row:Show()
+        y = y + ROW_H
+    end
+    content:SetHeight(math.max(1, y))
 
     local toSell, sellValue = self:GetSellableInBags()
     local s = self:GetState()
     local saleGold = s and tonumber(s.saleGold) or 0
     local parts = {}
+    if #items == 0 then table.insert(parts, "Nothing taken out.") end
     if toSell > 0 then table.insert(parts, string.format("In your bags to sell: %d item(s) (%s)", toSell, VM:FormatMoneyShort(sellValue))) end
     if saleGold > 0 then table.insert(parts, "Sale gold to deposit: " .. VM:FormatMoneyShort(saleGold))
     elseif saleGold < 0 then table.insert(parts, "Lost AH deposits: " .. VM:FormatMoneyShort(-saleGold) .. " (taken off the next sale)") end
-    frame.pending:SetText(table.concat(parts, "   "))
+    f.pending:SetText(table.concat(parts, "   "))
 
-    local bankOpen, merchant = IsBankOpen(), self:IsMerchantOpen()
-    frame.wdBtn:SetModernEnabled(bankOpen and not self.busy and selStacks > 0)
-    frame.sellBtn:SetModernEnabled(merchant and toSell > 0 and not self.selling)
-    frame.depBtn:SetModernEnabled(bankOpen and saleGold > 0)
-    if self.busy then
-        frame.hint:SetText("Taking items out of the Guild Bank...")
-    elseif not bankOpen and not merchant then
-        frame.hint:SetText("Withdraw and deposit work at the open Guild Bank, selling at a vendor.")
-    else
-        frame.hint:SetText("")
-    end
+    -- Sell and Deposit only show when there is something to do
+    local merchant, bankOpen = self:IsMerchantOpen(), IsBankOpen()
+    f.sellBtn:SetShown(toSell > 0)
+    f.sellBtn:SetModernEnabled(merchant and not self.selling)
+    f.sellBtn:SetText(merchant and "Sell clean-out items" or "Sell (at a vendor)")
+    f.depBtn:SetShown(saleGold > 0)
+    f.depBtn:SetModernEnabled(bankOpen)
+    f.depBtn:SetText(bankOpen and "Deposit sale gold" or "Deposit (at the bank)")
+    f.depBtn:ClearAllPoints()
+    if toSell > 0 then f.depBtn:SetPoint("LEFT", f.sellBtn, "RIGHT", 8, 0) else f.depBtn:SetPoint("BOTTOMLEFT", 12, 14) end
 end
 
 function C:Toggle()
@@ -1593,7 +1790,6 @@ function C:Toggle()
         frame:Hide()
     else
         frame.selected = {}
-        frame.modes = {}
         frame.list = nil
         self:PlaceFrame()
         frame:Show()
@@ -1653,7 +1849,8 @@ local function UpdateMerchantButton()
         merchantBtn:SetScript("OnClick", function()
             C:Sell(function()
                 UpdateMerchantButton()
-                C:RefreshFrame()
+                C:RefreshTakenFrame()
+                C:RefreshFrame(true)
             end)
         end)
         w.AttachHelp(merchantBtn, "Vault Manager: sells only the items Clean Out took out of the Guild Bank.")
@@ -1759,6 +1956,12 @@ ev:SetScript("OnEvent", function(_, event)
     elseif event == "BAG_UPDATE_DELAYED" then
         if C.auctionOpen then C:RefreshAHPanel() end
         if C.merchantOpen then UpdateMerchantButton() end
+        C:RefreshTakenFrame()
+        -- Items to destroy leave the list (and the Notices task) once they are deleted from the bags
+        local st = VM.db and VM.db.cleanout and VM.db.cleanout[VM:GetPlayerName()]
+        if st and type(st.destroy) == "table" and next(st.destroy) and VM.Notices and VM.Notices.RequestCheck then
+            VM.Notices:RequestCheck()
+        end
         return
     end
     if event == "MERCHANT_SHOW" then
@@ -1772,5 +1975,6 @@ ev:SetScript("OnEvent", function(_, event)
         C.merchantOpen = false
         if merchantBtn then merchantBtn:Hide() end
     end
-    C:RefreshFrame()
+    C:RefreshFrame(true)
+    C:RefreshTakenFrame()
 end)

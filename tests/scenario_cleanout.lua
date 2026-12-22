@@ -248,20 +248,31 @@ for _, tx in pairs(VM.db.ledger) do
 end
 check("AH sale gold deposited on GUILD", saleTx and saleTx.player == "GUILD" and saleTx.note == "Clean-out: sale")
 st.ah[POT] = 2
-VM.Cleanout:Open(); VM.Cleanout:RefreshFrame(); M.advance(0.5)
+VM.Cleanout:Open(); VM.Cleanout:OpenTakenFrame(); M.advance(0.5)
 local kinds = {}
-for _, r in ipairs(_G.VaultManagerCleanoutFrame.scroll.ahRows) do
+for _, r in ipairs(_G.VaultManagerCleanoutTakenFrame.scroll.rows) do
     if r.__shown == true and r.item then kinds[r.item.id .. r.item.kind] = r end
 end
 check("taken-out list shows AH and vendor items", kinds[POT .. "AH"] ~= nil and kinds[LINEN .. "VENDOR"] ~= nil)
 check("vendor line has no Sold for button", kinds[LINEN .. "VENDOR"].soldBtn.__shown == false)
+-- Notices: personal officer task with the counts; it opens the list
+VM.Notices:InvalidateTasks()
+local coTask
+for _, e in ipairs(VM.Notices:GetTasks().officer) do if e.key == "o:cleanout" then coTask = e end end
+check("Notices task for what is taken out", coTask and coTask.text:find("for the AH", 1, true) and coTask.text:find("vendor", 1, true) and type(coTask.onClick) == "function")
+_G.VaultManagerCleanoutTakenFrame:Hide()
+coTask.onClick()
+check("task opens the taken-out list", _G.VaultManagerCleanoutTakenFrame:IsShown() == true)
 st.ah[POT] = nil
 
 -- Vendor line to the AH, destroyed, back to the bank from the vendor list
 VM.Cleanout:SendToAH(LINEN)
 check("vendor item moved to the AH list", st.sell[LINEN] == nil and st.ah[LINEN] == 4)
 VM.Cleanout:MarkDestroyed(LINEN, "AH")
-check("destroyed item leaves the list", st.ah[LINEN] == nil and #VM.Cleanout:GetTakenItems() == 0)
+local function destroyLine() for _, it in ipairs(VM.Cleanout:GetTakenItems()) do if it.kind == "DESTROY" and it.id == LINEN then return it end end end
+local linenInBags = 0
+for _, b in pairs(M.bags) do for _, it in pairs(b) do if it.id == LINEN then linenInBags = linenInBags + it.count end end end
+check("destroyed item leaves the AH list, stays as 'delete' while in the bags", st.ah[LINEN] == nil and ((linenInBags > 0) == (destroyLine() ~= nil)))
 for k in pairs(M.bags[0]) do M.bags[0][k] = nil end
 M.bags[0][1] = { id = JUNK, count = 3 }
 st.sell[JUNK] = 3
@@ -270,4 +281,33 @@ local junkBack = 0
 for _, it in pairs(M.bank.tabs[1]) do if it.id == JUNK then junkBack = junkBack + it.count end end
 check("vendor item put back in the bank", junkBack >= 3 and st.sell[JUNK] == nil)
 VM.Cleanout:SetShowAll(false)
+
+-- 9) Withdraw menu: Destroy asks first, takes the stacks out, keeps them listed until deleted
+for k in pairs(M.bags[0]) do M.bags[0][k] = nil end
+st.sell, st.ah, st.destroy = {}, {}, {}
+M.bank.tabs[1][30] = { id = JUNK, count = 4 }
+M.fire("GUILDBANKBAGSLOTS_CHANGED"); M.advance(4)
+VM.Cleanout:Toggle(); VM.Cleanout:Toggle(); M.advance(0.5)
+local cf = _G.VaultManagerCleanoutFrame
+cf.selected = {}
+for _, c in ipairs(cf.list) do cf.selected[c.key] = (c.itemID == JUNK) end
+local shown
+local origShow = _G.StaticPopup_Show
+_G.StaticPopup_Show = function(which, a, b, data) shown = { which = which, data = data } end
+VM.Cleanout:WithdrawAs("DESTROY")
+check("Destroy asks first", shown and shown.which == "VAULTMANAGER_CLEANOUT_WITHDRAW_DESTROY" and #shown.data.sel >= 1)
+_G.StaticPopup_Show = origShow
+StaticPopupDialogs["VAULTMANAGER_CLEANOUT_WITHDRAW_DESTROY"].OnAccept(nil, shown.data); M.advance(20)
+check("taken out to destroy", (st.destroy[JUNK] or 0) >= 4 and (st.sell[JUNK] or 0) == 0)
+VM.Notices:InvalidateTasks()
+local dTask
+for _, e in ipairs(VM.Notices:GetTasks().officer) do if e.key == "o:cleanout" then dTask = e end end
+check("task says delete from bags", dTask and dTask.text:find("to delete", 1, true))
+VM.BankScanner:ForceScan(); M.advance(8)
+local dOut = 0
+for _, tx in pairs(VM.db.ledger) do if tx.type == "OUT" and tx.itemID == JUNK and tx.player == "GUILD" and tx.note == "Clean-out (destroyed)" then dOut = dOut + tx.count end end
+check("destroy withdrawals booked on GUILD", dOut >= 4)
+for _, b in pairs(M.bags) do for k, it in pairs(b) do if it.id == JUNK then b[k] = nil end end end
+check("deleted from the bags: line and task gone", #VM.Cleanout:GetTakenItems() == 0 and VM.Cleanout:GetTaskText() == nil)
+
 M.dumpErrors("final")

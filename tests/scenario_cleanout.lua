@@ -242,8 +242,25 @@ end
 check("AH sale gold deposited on GUILD", saleTx and saleTx.player == "GUILD" and saleTx.note == "Clean-out: sale")
 st.ah[POT] = 2
 VM.Cleanout:Open(); VM.Cleanout:RefreshFrame(); M.advance(0.5)
-local ahRow = _G.VaultManagerCleanoutFrame.scroll.ahRows and _G.VaultManagerCleanoutFrame.scroll.ahRows[1]
-check("window lists open AH items", ahRow and ahRow.__shown and ahRow.item and ahRow.item.id == POT)
+local kinds = {}
+for _, r in ipairs(_G.VaultManagerCleanoutFrame.scroll.ahRows) do
+    if r.__shown == true and r.item then kinds[r.item.id .. r.item.kind] = r end
+end
+check("taken-out list shows AH and vendor items", kinds[POT .. "AH"] ~= nil and kinds[LINEN .. "VENDOR"] ~= nil)
+check("vendor line has no Sold for button", kinds[LINEN .. "VENDOR"].soldBtn.__shown == false)
 st.ah[POT] = nil
+
+-- Vendor line to the AH, destroyed, back to the bank from the vendor list
+VM.Cleanout:SendToAH(LINEN)
+check("vendor item moved to the AH list", st.sell[LINEN] == nil and st.ah[LINEN] == 4)
+VM.Cleanout:MarkDestroyed(LINEN, "AH")
+check("destroyed item leaves the list", st.ah[LINEN] == nil and #VM.Cleanout:GetTakenItems() == 0)
+for k in pairs(M.bags[0]) do M.bags[0][k] = nil end
+M.bags[0][1] = { id = JUNK, count = 3 }
+st.sell[JUNK] = 3
+VM.Cleanout:ReturnToBank(JUNK, "VENDOR"); M.advance(6)
+local junkBack = 0
+for _, it in pairs(M.bank.tabs[1]) do if it.id == JUNK then junkBack = junkBack + it.count end end
+check("vendor item put back in the bank", junkBack >= 3 and st.sell[JUNK] == nil)
 VM.Cleanout:SetShowAll(false)
 M.dumpErrors("final")

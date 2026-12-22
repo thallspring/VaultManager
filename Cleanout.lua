@@ -1,7 +1,8 @@
 -- Vault Manager: Clean Out (2.0.1)
 -- Officers clear items with no real value (AH price per item under a threshold, default 1g) out of
 -- the Guild Bank: withdraw them, sell them at a vendor and deposit the gold again.
--- 2.0.3: each line goes to the vendor or to the AH. AH items are listed at the auction house (one click puts
+-- 2.0.3: each line goes to the vendor or to the AH; everything taken out is listed until it is sold, put back,
+-- moved between vendor and AH or marked destroyed. AH items are listed at the auction house (one click puts
 -- a stack in the auction slot), sales are read from the "Auction successful" mails (sale minus the AH cut;
 -- lost deposits of expired auctions are taken off), unsold items can go on the AH again, to a vendor or back
 -- into the bank.
@@ -609,6 +610,36 @@ function C:GetAHItems()
     return list
 end
 
+-- Everything taken out and not settled yet: vendor items (kind VENDOR) and AH items (kind AH)
+function C:GetTakenItems()
+    local list = {}
+    local s = self:GetState()
+    if not s then return list end
+    for id, n in pairs(s.sell) do
+        n = tonumber(n) or 0
+        if n > 0 then
+            local name, link = ItemInfo(id)
+            table.insert(list, {
+                kind = "VENDOR", id = id, total = n, posted = 0, inBags = math.min(BagCount(id), n),
+                name = name or ("Item " .. id), link = link, ahUnit = VM:GetItemAHPrice(id, link),
+                canVendor = VM:GetItemVendorPrice(id) ~= nil,
+            })
+        end
+    end
+    for _, it in ipairs(self:GetAHItems()) do
+        it.kind = "AH"
+        it.canVendor = VM:GetItemVendorPrice(it.id) ~= nil
+        table.insert(list, it)
+    end
+    table.sort(list, function(a, b)
+        if a.name ~= b.name then return tostring(a.name) < tostring(b.name) end
+        return a.kind < b.kind
+    end)
+    return list
+end
+
+local function Pool(s, kind) return (kind == "VENDOR") and s.sell or s.ah end
+
 local function Refresh()
     if C.RefreshFrame then C:RefreshFrame(true) end
     if C.RefreshAHPanel then C:RefreshAHPanel() end
@@ -797,14 +828,46 @@ function C:SendToVendor(id)
 end
 
 -- Unsold AH items go back into the open Guild Bank (current tab); booked on the guild, so it evens out
-function C:ReturnToBank(id)
+-- Vendor items go on the AH instead
+function C:SendToAH(id)
     local s = self:GetState()
-    if not s or not s.ah[id] or self.busy then return end
+    if not s or not s.sell[id] then return end
+    local n = tonumber(s.sell[id]) or 0
+    s.sell[id] = nil
+    if n <= 0 then return end
+    s.ah[id] = (tonumber(s.ah[id]) or 0) + n
+    VM:Print(string.format("Clean Out: %dx %s moved to the AH list.", n, ItemInfo(id) or ("Item " .. id)))
+    Refresh()
+end
+
+-- The items were destroyed (or are otherwise gone without gold): they leave the list. The withdrawal
+-- stays on GUILD at its value; nothing is deposited for it.
+function C:MarkDestroyed(id, kind)
+    local s = self:GetState()
+    if not s then return end
+    local pool = Pool(s, kind)
+    local n = tonumber(pool[id]) or 0
+    if kind == "AH" then n = n - self:GetPostedCount(id) end
+    if n <= 0 then
+        VM:Print("Nothing left to mark (what is on the AH stays until it sells or comes back).")
+        return
+    end
+    pool[id] = (tonumber(pool[id]) or 0) - n
+    if pool[id] <= 0 then pool[id] = nil end
+    VM:Print(string.format("Clean Out: %dx %s marked as destroyed. Delete it from your bags yourself.", n, ItemInfo(id) or ("Item " .. id)))
+    Refresh()
+end
+
+function C:ReturnToBank(id, kind)
+    kind = kind or "AH"
+    local s = self:GetState()
+    local pool = s and Pool(s, kind)
+    if not s or not pool[id] or self.busy then return end
     if not IsBankOpen() then
         VM:Print("|cffffaa00Open the Guild Bank first.|r")
         return
     end
-    local free = (tonumber(s.ah[id]) or 0) - self:GetPostedCount(id)
+    local free = (tonumber(pool[id]) or 0) - ((kind == "AH") and self:GetPostedCount(id) or 0)
     local stacks = {}
     for bag = 0, 4 do
         for slot = 1, BagSlots(bag) do
@@ -853,8 +916,8 @@ function C:ReturnToBank(id)
             if tries < 10 then After(0.5, function() Step(tries + 1) end) return end
         else
             table.insert(s.returns, { id = id, count = st.count, at = time() })
-            s.ah[id] = (tonumber(s.ah[id]) or 0) - st.count
-            if s.ah[id] <= 0 then s.ah[id] = nil end
+            pool[id] = (tonumber(pool[id]) or 0) - st.count
+            if pool[id] <= 0 then pool[id] = nil end
             moved = moved + st.count
         end
         i = i + 1
@@ -1296,17 +1359,30 @@ local function CreateAHRow(content)
     row:EnableMouse(true)
     row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     row.name:SetPoint("LEFT", 6, 0)
-    row.name:SetWidth(270)
+    row.name:SetWidth(232)
     row.name:SetJustifyH("LEFT")
-    row.bankBtn = w.CreateModernButton(row, 48, 18, "Bank", THEME.accent)
-    row.bankBtn:SetPoint("RIGHT", -4, 0)
-    row.bankBtn:SetScript("OnClick", function() if row.item then C:ReturnToBank(row.item.id) end end)
+    row.destroyBtn = w.CreateModernButton(row, 54, 18, "Destroy", THEME.red)
+    row.destroyBtn:SetPoint("RIGHT", -4, 0)
+    row.destroyBtn:SetScript("OnClick", function()
+        local it = row.item
+        if it and StaticPopup_Show then
+            StaticPopup_Show("VAULTMANAGER_CLEANOUT_DESTROY", string.format("%dx %s", it.total - (it.posted or 0), it.link or it.name), nil, { id = it.id, kind = it.kind })
+        end
+    end)
+    w.AttachHelp(row.destroyBtn, "The items are worth nothing and get destroyed: they leave this list, no gold is expected. Delete them from your bags yourself.")
+    row.bankBtn = w.CreateModernButton(row, 42, 18, "Bank", THEME.accent)
+    row.bankBtn:SetPoint("RIGHT", row.destroyBtn, "LEFT", -4, 0)
+    row.bankBtn:SetScript("OnClick", function() if row.item then C:ReturnToBank(row.item.id, row.item.kind) end end)
     w.AttachHelp(row.bankBtn, "Put what is in your bags back into the open Guild Bank (booked on the guild, so it evens out).")
-    row.vendorBtn = w.CreateModernButton(row, 52, 18, "Vendor", THEME.accent)
+    row.vendorBtn = w.CreateModernButton(row, 50, 18, "Vendor", THEME.accent)
     row.vendorBtn:SetPoint("RIGHT", row.bankBtn, "LEFT", -4, 0)
-    row.vendorBtn:SetScript("OnClick", function() if row.item then C:SendToVendor(row.item.id) end end)
-    w.AttachHelp(row.vendorBtn, "Sell what is in your bags to a vendor instead (moves it to Sell clean-out items).")
-    row.soldBtn = w.CreateModernButton(row, 64, 18, "Sold for...", THEME.green)
+    row.vendorBtn:SetScript("OnClick", function()
+        local it = row.item
+        if not it then return end
+        if it.kind == "VENDOR" then C:SendToAH(it.id) else C:SendToVendor(it.id) end
+    end)
+    w.AttachHelp(row.vendorBtn, "Switch between selling it to a vendor (Sell clean-out items) and on the AH.")
+    row.soldBtn = w.CreateModernButton(row, 62, 18, "Sold for...", THEME.green)
     row.soldBtn:SetPoint("RIGHT", row.vendorBtn, "LEFT", -4, 0)
     row.soldBtn:SetScript("OnClick", function()
         local it = row.item
@@ -1321,7 +1397,12 @@ local function CreateAHRow(content)
         if not it then return end
         GameTooltip:SetOwner(selfRow, "ANCHOR_RIGHT")
         if it.link and GameTooltip.SetHyperlink then GameTooltip:SetHyperlink(it.link) else GameTooltip:SetText(it.name or "Item", 1, 1, 1) end
-        GameTooltip:AddLine(string.format("Taken out for the AH: %d. On the AH: %d. In your bags: %d.", it.total, it.posted, it.inBags), 0.8, 0.8, 0.8, true)
+        if it.kind == "VENDOR" then
+            GameTooltip:AddLine(string.format("Taken out for a vendor: %d. In your bags: %d.", it.total, it.inBags), 0.8, 0.8, 0.8, true)
+        else
+            GameTooltip:AddLine(string.format("Taken out for the AH: %d. On the AH: %d. In your bags: %d.", it.total, it.posted, it.inBags), 0.8, 0.8, 0.8, true)
+        end
+        if not it.canVendor then GameTooltip:AddLine("A vendor does not buy this item.", 1, 0.67, 0, true) end
         if it.ahUnit then GameTooltip:AddLine("Guild AH price each: " .. VM:FormatMoneyShort(it.ahUnit), 0.8, 0.8, 0.8) end
         GameTooltip:Show()
     end)
@@ -1330,6 +1411,18 @@ local function CreateAHRow(content)
 end
 
 if StaticPopupDialogs then
+    StaticPopupDialogs["VAULTMANAGER_CLEANOUT_DESTROY"] = {
+        text = "Clean Out: mark as destroyed?\n\n%s\n\nIt leaves the list and no gold is expected for it. Delete it from your bags yourself.",
+        button1 = "Destroyed",
+        button2 = "Cancel",
+        OnAccept = function(self, data)
+            if data and data.id then C:MarkDestroyed(data.id, data.kind) end
+        end,
+        timeout = 0,
+        whileDead = true,
+        hideOnEscape = true,
+        preferredIndex = 3,
+    }
     StaticPopupDialogs["VAULTMANAGER_CLEANOUT_SOLD"] = {
         text = "Clean Out: what did you get for\n%s?\n\nGold after the AH cut (for example 12.5):",
         button1 = "Save",
@@ -1369,12 +1462,12 @@ function C:RefreshFrame(keepList)
     local y, selStacks, selItems, selAH, selVendor = 0, 0, 0, 0, 0
     local selAHItems = 0
 
-    -- Items taken out for the AH and not settled yet
-    local ahItems = self:GetAHItems()
+    -- Everything taken out and not settled yet (vendor and AH)
+    local ahItems = self:GetTakenItems()
     if #ahItems > 0 then
         frame.scroll.ahHeader:ClearAllPoints()
         frame.scroll.ahHeader:SetPoint("TOPLEFT", 4, -y - 4)
-        frame.scroll.ahHeader:SetText("|cffffd100Taken out for the AH|r")
+        frame.scroll.ahHeader:SetText("|cffffd100Taken out, not settled yet|r")
         frame.scroll.ahHeader:Show()
         y = y + 18
         for i, it in ipairs(ahItems) do
@@ -1386,14 +1479,20 @@ function C:RefreshFrame(keepList)
             row.item = it
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", 0, -y)
-            local where = {}
+            local where = { it.kind == "AH" and "|cffffd100AH|r" or "vendor" }
             if it.posted > 0 then table.insert(where, it.posted .. " on the AH") end
-            if it.inBags > 0 then table.insert(where, it.inBags .. " in bags") end
-            local away = it.total - it.posted - it.inBags
-            if away > 0 then table.insert(where, away .. " elsewhere") end
+            if it.inBags < it.total - it.posted then table.insert(where, it.inBags .. " in bags") end
             row.name:SetText(string.format("%dx %s |cff999999(%s)|r", it.total, it.link or it.name, table.concat(where, ", ")))
-            row.vendorBtn:SetModernEnabled(it.inBags > 0)
+            row.soldBtn:SetShown(it.kind == "AH")
+            if it.kind == "AH" then
+                row.vendorBtn:SetText("Vendor")
+                row.vendorBtn:SetModernEnabled(it.inBags > 0 and it.canVendor)
+            else
+                row.vendorBtn:SetText("AH")
+                row.vendorBtn:SetModernEnabled(true)
+            end
             row.bankBtn:SetModernEnabled(it.inBags > 0 and IsBankOpen() and not self.busy)
+            row.destroyBtn:SetModernEnabled(it.total - it.posted > 0)
             row:Show()
             y = y + ROW_H
         end

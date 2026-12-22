@@ -48,6 +48,7 @@ Decisions made with the user that still apply. Newest context first within each 
 * AH sales are settled **automatically from the "Auction successful" mails**, with a manual *Sold for...* as fallback.
 * Only what really came in is booked: the AH cut and **lost deposits of expired auctions are taken off**; the deposit refund on a sale belongs to the officer who paid it.
 * Unsold items: on the AH again, to a vendor, or back into the bank (evens out on GUILD).
+* Everything taken out stays listed until settled (user, 2026-12-22); worthless items can be marked **Destroy**: they leave the list and no gold is expected. The addon does not delete items itself.
 
 ## Withdrawals
 * An officer at the bank never withdraws before the session's bank log is read; requests already taken out are completed from the log first.

@@ -93,6 +93,13 @@ VM.db.ledger.OLD = { id = "OLD", type = "OUT", player = VM:GetPlayerName(), rawS
 VM.Cleanout:Reconcile()
 check("later entry moved to GUILD", VM.db.ledger.OTHER.player == "GUILD" and VM.db.ledger.OTHER.guildCategory == "CLEANOUT")
 check("older own withdrawal untouched", VM.db.ledger.OLD.player ~= "GUILD")
+-- Booked by another member's client and synced a little later (no scan pass here): the scheduled
+-- re-check moves it; the entry may also carry the name only in player (rawSender unnamed)
+table.insert(s.items, { id = JUNK, count = 2, at = time() - 60 })
+VM.db.ledger.SYNCED = { id = "SYNCED", type = "OUT", player = VM:GetPlayerName(), rawSender = "UNATTRIBUTED", itemID = JUNK, itemLink = M.items[JUNK].link,
+    itemName = "Rabbit's Foot", count = 2, unitPriceAtTime = 25, timestamp = time() - 30, updatedAt = time() - 30, source = "BANK_LOG", priceMode = "DIRECT" }
+VM.Cleanout:ScheduleReconcile(); M.advance(6)
+check("synced entry moved to GUILD by the scheduled check", VM.db.ledger.SYNCED.player == "GUILD")
 
 -- 6) Window builds without errors
 VM.Cleanout:Open(); M.advance(1)

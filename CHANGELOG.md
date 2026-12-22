@@ -14,6 +14,7 @@ All notable changes to **Vault Manager** will be documented in this file.
 - The guild categories *Raid*, *Member* and *Tabs* are now one: **Guild expense**. Reassign, Assign, + Add Entry, + Request Gold and *Guild pays* no longer ask for a category, and existing Ledger entries show the new name. Amounts do not change.
 
 ### Fixed
+- Clean Out withdrawals could stay on the officer who took the items out instead of moving to the guild, when another member's client recorded them first or they arrived a little later. They are now checked again for a few minutes and after login.
 - Clean Out showed the AH price of one item next to the vendor price of the whole stack. Both are now for the whole amount; hover a line for the price of one.
 
 ## [2.0.2] - 2026-12-22

@@ -351,6 +351,9 @@ function C:Withdraw(selected, onDone)
 
     local s = self:GetState()
     local run = { stacks = 0, items = 0, value = 0, ahItems = 0 }
+    -- Every stack of this run is matched against log entries that arrive after the run started (another
+    -- member's client may book the bank log before the stack shows up in our bags)
+    local runStart = time()
     self.busy = true
     local tabPos, slots, slotPos, tab, remaining = 0, nil, 0, nil, nil
 
@@ -368,6 +371,7 @@ function C:Withdraw(selected, onDone)
                 VM:Print(string.format("Clean Out: took %d item(s) out for the AH. At the auction house Vault Manager lists them; the sales are read from your mail.", run.ahItems))
             end
             if VM.BankScanner and VM.BankScanner.SchedulePostWithdrawScan then VM.BankScanner:SchedulePostWithdrawScan() end
+            C:ScheduleReconcile()
         end
         if onDone then pcall(onDone) end
         if VM.UI and VM.UI.RefreshAll then VM.UI:RefreshAll() end
@@ -377,7 +381,7 @@ function C:Withdraw(selected, onDone)
         local link = BagSlotInfo(bag, bslot)
         if LinkID(link) == st.id then
             local forAH = byTab[tab][st.id] == "AH"
-            table.insert(s.items, { id = st.id, count = st.count, at = time(), ah = forAH or nil })
+            table.insert(s.items, { id = st.id, count = st.count, at = runStart, ah = forAH or nil })
             if forAH then
                 s.ah[st.id] = (tonumber(s.ah[st.id]) or 0) + st.count
                 run.ahItems = run.ahItems + st.count
@@ -560,6 +564,7 @@ function C:DepositSaleGold()
     DepositGuildBankMoney(amount)
     VM:Print(string.format("Clean Out: deposited %s. It is booked on the guild (Clean-out).", VM:FormatMoney(amount)))
     if VM.BankScanner and VM.BankScanner.SchedulePostWithdrawScan then VM.BankScanner:SchedulePostWithdrawScan() end
+    C:ScheduleReconcile()
     if VM.UI and VM.UI.RefreshAll then VM.UI:RefreshAll() end
 end
 
@@ -892,6 +897,7 @@ function C:ReturnToBank(id, kind)
         if moved > 0 then
             VM:Print(string.format("Clean Out: put %dx %s back in the Guild Bank (tab %d).", moved, ItemInfo(id) or ("Item " .. id), tab))
             if VM.BankScanner and VM.BankScanner.SchedulePostWithdrawScan then VM.BankScanner:SchedulePostWithdrawScan() end
+            C:ScheduleReconcile()
         end
         Refresh()
     end
@@ -970,6 +976,13 @@ end
 
 -- Entries already in the Ledger (booked on this officer, e.g. scanned by another member) are moved to
 -- GUILD. Only entries that arrived after the clean-out started are considered.
+-- Log entries can also arrive later through sync (booked by another member's client): check again a few times
+function C:ScheduleReconcile()
+    for _, d in ipairs({ 5, 15, 40, 90, 180 }) do
+        After(d, function() pcall(C.Reconcile, C) end)
+    end
+end
+
 function C:Reconcile()
     if not VM.db or not VM.db.ledger or not VM.Comms then return 0 end
     local s = self:GetState()
@@ -979,7 +992,7 @@ function C:Reconcile()
     for _, tx in pairs(VM.db.ledger) do
         if tx and not tx.deleted and not tx.voided and not tx.isDerived and tx.type ~= "SUMMARY"
             and VM:NormalizeName(tx.player) ~= "GUILD"
-            and VM:IsSameCharacter(tx.rawSender or tx.player, me) then
+            and (VM:IsSameCharacter(tx.rawSender or tx.player, me) or VM:IsSameCharacter(tx.player, me)) then
             local dir = VM:NormalizeAction(tx.type)
             if (dir == "OUT" and (tx.source == "BANK_LOG" or tx.source == "FFA_SCAN") and not IsGoldTx(tx))
                 or (dir == "IN" and tx.source == "BANK_MONEY_LOG" and IsGoldTx(tx))
@@ -995,7 +1008,9 @@ function C:Reconcile()
         local list = IsGoldTx(tx) and s.gold or (isIn and s.returns or s.items)
         for i, p in ipairs(list) do
             local at = tonumber(p.at) or 0
-            local fresh = (tonumber(tx.updatedAt) or 0) >= at - 5 and (tonumber(tx.timestamp) or 0) >= at - 7200
+            -- The bank log was read before the clean-out started, so entries booked since then are its moves
+            -- (5 minutes of slack for other PCs' clocks)
+            local fresh = (tonumber(tx.updatedAt) or 0) >= at - 300 and (tonumber(tx.timestamp) or 0) >= at - 7200
             local match
             if IsGoldTx(tx) then
                 match = (tonumber(tx.unitPriceAtTime) or 0) * (tonumber(tx.count) or 1) == tonumber(p.amount)
@@ -1015,6 +1030,7 @@ function C:Reconcile()
             end
         end
     end
+    if changed > 0 and VM.UI and VM.UI.RefreshAll then After(0, function() VM.UI:RefreshAll() end) end
     if changed > 0 then
         VM:LogDebug(string.format("Clean Out: %d Ledger entr%s booked on the guild", changed, changed == 1 and "y" or "ies"))
         if VM.Ledger and VM.Ledger.InvalidateRequestIndex then VM.Ledger:InvalidateRequestIndex() end
@@ -1730,8 +1746,12 @@ function C:RefreshAHPanel()
 end
 
 local ev = CreateFrame("Frame")
-for _, e in ipairs({ "MERCHANT_SHOW", "MERCHANT_CLOSED", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "BAG_UPDATE_DELAYED" }) do pcall(ev.RegisterEvent, ev, e) end
+for _, e in ipairs({ "MERCHANT_SHOW", "MERCHANT_CLOSED", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "BAG_UPDATE_DELAYED", "PLAYER_ENTERING_WORLD" }) do pcall(ev.RegisterEvent, ev, e) end
 ev:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_ENTERING_WORLD" then
+        After(20, function() pcall(C.Reconcile, C) end)
+        return
+    end
     if event == "AUCTION_HOUSE_SHOW" or event == "AUCTION_HOUSE_CLOSED" then
         C.auctionOpen = (event == "AUCTION_HOUSE_SHOW")
         C:RefreshAHPanel()

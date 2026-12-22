@@ -6,6 +6,9 @@ All notable changes to **Vault Manager** will be documented in this file.
 
 ## [2.0.3] - Unreleased
 
+### Added
+- **Clean Out to the AH.** Each line in the Clean Out window has a *Vendor* / *AH* button, and *Show all items* also lists items worth more than the limit. At the auction house a list of your AH items opens next to the window; click a line to put a stack in the auction slot, then set the price and post it. Sales are read from the "Auction successful" mails when you take the gold (after the AH cut; the deposit refund stays with you). Items that come back unsold can go on the AH again, to a vendor or back into the bank, and *Sold for...* settles a sale by hand. Deposits lost on expired auctions are taken off the gold the guild gets. Everything is booked on the guild.
+
 ### Fixed
 - Clean Out showed the AH price of one item next to the vendor price of the whole stack. Both are now for the whole amount; hover a line for the price of one.
 

@@ -42,6 +42,7 @@ Detailed per-build history and the old audit brief: `docs/DEVLOG.md` (read only 
 | `Fulfillment.lua` | Request lifecycle and bank withdrawals, mail/trade filling, payments and debt. |
 | `Delivery.lua` | Name variants, whispers, member status notices, CoD tracking. |
 | `Needs.lua` / `NeedsUI.lua` | Guild Needs (tab 7, shown 3rd): needs, offers, deposit matching, payouts, item picker. |
+| `Cleanout.lua` | Clean Out (officers): list cheap bank items, withdraw for vendor or AH, sell at a vendor, AH list + sale settlement from AH mails (hooks `TakeInboxMoney`/`TakeInboxItem`/`AutoLootMailItem`/`PostAuction`), deposit the sale gold; per-character state `db.cleanout[me]`, Ledger entries moved to GUILD (`CLEANOUT`) by `Reconcile`. |
 | `Ranking.lua`, `Minimap.lua`, `UI.lua` | Leaderboard, minimap button, main window (7 tabs), Settings, modals. Shared widgets exported as `UI.W`, tab help in `UI.TAB_HELP`. |
 
 ## 5. Server quirks (must be preserved)

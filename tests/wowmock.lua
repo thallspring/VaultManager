@@ -367,6 +367,17 @@ _G.SendMail = function(target, subject, body)
 end
 _G.GetInboxNumItems = function() return #M.inbox end
 _G.GetInboxHeaderInfo = function(i) local m = M.inbox[i]; return "pkg", "st", m.sender, m.subject, m.money or 0, 0, 30, m.hasItem, false, m.wasReturned end
+_G.GetInboxInvoiceInfo = function(i) local m = M.inbox[i]; if m and m.invoice then local v = m.invoice; return v.type, v.item, "Buyer", v.bid, v.bid, v.deposit, v.cut end end
+-- Taking money/items: the mail empties after the server answers (hooks still see it)
+_G.TakeInboxMoney = function(i) local m = M.inbox[i]; if m and (m.money or 0) > 0 then local a = m.money; M.queueFn(function() M.money = M.money + a; m.money = 0 end, 0.2) end end
+_G.TakeInboxItem = function(i) local m = M.inbox[i]; if m and m.item then local it = m.item; M.queueFn(function() for s = 1, M.bagSize do if not M.bags[0][s] then M.bags[0][s] = { id = it.id, count = it.count }; break end end; m.item = nil; m.hasItem = nil end, 0.2) end end
+_G.AutoLootMailItem = function(i) TakeInboxMoney(i); TakeInboxItem(i) end
+-- Auction house: one sell slot; posting takes the deposit
+M.ahSell = nil
+M.auctions = {}
+_G.ClickAuctionSellItemButton = function() if M.cursor and M.cursor.fromBag then M.ahSell = { id = M.cursor.id, count = M.cursor.count }; M.cursor = nil end end
+_G.GetAuctionSellItemInfo = function() local a = M.ahSell; if a then return M.items[a.id].name, "tex", a.count, 1, true, 100, 100, a.count, a.count, a.id end end
+_G.PostAuction = function(minBid, buyout, runTime, stackSize, numStacks) local a = M.ahSell; if not a then return end; table.insert(M.auctions, { id = a.id, count = stackSize, buyout = buyout }); M.queueFn(function() M.ahSell = nil; M.money = M.money - (M.ahDeposit or 0) end, 0.3) end
 _G.SendChatMessage = function(msg, chan, lang, target)
     table.insert(M.whispers, { msg = msg, target = target })
     if M.offlineNames[target] then

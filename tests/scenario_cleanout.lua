@@ -158,4 +158,92 @@ VM.IsOfficer = function() return false end
 VM.Cleanout:Toggle()
 check("member cannot open the window", _G.VaultManagerCleanoutFrame:IsShown() ~= true)
 VM.IsOfficer = origOfficer
+-- 8) AH: Vendor/AH per line, list at the AH, sale from the mail, expired auction, back to the bank
+VM.Cleanout:SetTabFilter(nil)
+VM.Cleanout:SetThreshold(10000)
+local POT = 13444
+M.items[POT] = { name = "Major Mana Potion", link = "|cffffffff|Hitem:13444::::::::60:::::|h[Major Mana Potion]|h|r", stack = 5, type = "Consumable", sell = 1000 }
+VM.db.sharedPrices[POT] = { p = 60000, at = now - 60, by = "Raidboss Lead" } -- 6g each: over the limit
+VM:InvalidatePriceCache()
+for k in pairs(M.bags[0]) do M.bags[0][k] = nil end
+M.bank.tabs[1][20] = { id = POT, count = 5 }
+M.bank.tabs[1][21] = { id = POT, count = 5 }
+M.bank.tabs[1][22] = { id = POT, count = 5 }
+M.bank.tabs[1][23] = { id = LINEN, count = 4 }
+M.fire("GUILDBANKBAGSLOTS_CHANGED"); M.advance(4)
+local function find(l, id) for _, c in ipairs(l) do if c.itemID == id then return c end end end
+check("over-limit item hidden by default", find(VM.Cleanout:GetCandidates(), POT) == nil)
+VM.Cleanout:SetShowAll(true)
+local all = VM.Cleanout:GetCandidates()
+local potC, linC = find(all, POT), find(all, LINEN)
+check("show all lists it for the AH, not selected", potC and potC.defaultMode == "AH" and potC.defaultOn == false and linC and linC.defaultMode == "VENDOR")
+potC.mode = "AH"; linC.mode = "AH"
+VM.Cleanout:Withdraw({ potC, linC }); M.advance(25)
+local st = VM.Cleanout:GetState()
+check("withdrawn for the AH", st.ah[POT] == 15 and st.ah[LINEN] == 4 and (st.sell[POT] or 0) == 0)
+VM.BankScanner:ForceScan(); M.advance(8)
+local ahOut = 0
+for _, tx in pairs(VM.db.ledger) do
+    if tx.type == "OUT" and tx.itemID == POT and tx.player == "GUILD" and tx.note == "Clean-out (for the AH)" then ahOut = ahOut + tx.count end
+end
+check("AH withdrawals booked on GUILD", ahOut == 15)
+
+-- At the auction house: listed, one click puts a stack in the slot, posting records the deposit
+M.fire("AUCTION_HOUSE_SHOW"); M.advance(0.5)
+local items = VM.Cleanout:GetAHItems()
+check("AH list shows the items", #items == 2 and _G.VaultManagerCleanoutAHFrame ~= nil)
+M.ahDeposit = 300
+VM.Cleanout:PutOnAuction(POT)
+check("stack in the auction slot", M.ahSell and M.ahSell.id == POT and M.ahSell.count == 5)
+PostAuction(250000, 300000, 2, 5, 1); M.advance(2)
+VM.Cleanout:PutOnAuction(POT)
+PostAuction(250000, 300000, 2, 5, 1); M.advance(2)
+check("two auctions remembered with their deposit", #st.posted == 2 and st.posted[1].deposit == 300 and VM.Cleanout:GetPostedCount(POT) == 10)
+M.fire("AUCTION_HOUSE_CLOSED")
+
+-- Mail: one sold (money = sale - 5% cut + deposit back), one expired (item back, deposit lost)
+local saleBefore = st.saleGold
+M.inbox = {
+    { sender = "Orgrimmar Auction House", subject = "Auction successful: Major Mana Potion", money = 285300, invoice = { type = "seller", item = "Major Mana Potion", bid = 300000, deposit = 300, cut = 15000 } },
+    { sender = "Orgrimmar Auction House", subject = "Auction expired: Major Mana Potion", hasItem = true, item = { id = POT, count = 5 } },
+}
+TakeInboxMoney(1); TakeInboxMoney(1); M.advance(1)
+check("sale counted once, deposit refund stays with the officer", st.saleGold - saleBefore == 285000 and st.ah[POT] == 10)
+TakeInboxItem(2); M.advance(1)
+check("expired: deposit lost comes off the sale gold", st.saleGold - saleBefore == 284700 and #st.posted == 0 and st.ah[POT] == 10)
+
+-- Unsold: 5 to a vendor, 5 back to the bank, linen sold by hand
+VM.Cleanout:SendToVendor(LINEN)
+check("AH item moved to the vendor list", st.ah[LINEN] == nil and st.sell[LINEN] == 4)
+VM.Cleanout:MarkSold(POT, 50000)
+check("manual sale settles the rest", st.ah[POT] == nil and st.saleGold - saleBefore == 334700)
+-- Back to the bank
+st.ah[POT] = 5
+VM.Cleanout:ReturnToBank(POT); M.advance(10)
+local backInBank = 0
+for _, it in pairs(M.bank.tabs[1]) do if it.id == POT then backInBank = backInBank + it.count end end
+check("returned to the bank", backInBank == 5 and st.ah[POT] == nil)
+VM.BankScanner:ForceScan(); M.advance(8)
+local backTx
+for _, tx in pairs(VM.db.ledger) do
+    if tx.type == "IN" and tx.itemID == POT and not tx.deleted then backTx = tx end
+end
+check("return booked on GUILD", backTx and backTx.player == "GUILD" and backTx.note == "Clean-out: back in the bank")
+
+-- Deposit the whole sale gold: booked on GUILD
+M.money = M.money + 400000
+local due = st.saleGold
+VM.Cleanout:DepositSaleGold(); M.advance(1)
+VM.BankScanner:ForceScan(); M.advance(8)
+local saleTx
+for _, tx in pairs(VM.db.ledger) do
+    if tx.itemLink == "GOLD" and tx.type == "IN" and (tx.unitPriceAtTime or 0) == due then saleTx = tx end
+end
+check("AH sale gold deposited on GUILD", saleTx and saleTx.player == "GUILD" and saleTx.note == "Clean-out: sale")
+st.ah[POT] = 2
+VM.Cleanout:Open(); VM.Cleanout:RefreshFrame(); M.advance(0.5)
+local ahRow = _G.VaultManagerCleanoutFrame.scroll.ahRows and _G.VaultManagerCleanoutFrame.scroll.ahRows[1]
+check("window lists open AH items", ahRow and ahRow.__shown and ahRow.item and ahRow.item.id == POT)
+st.ah[POT] = nil
+VM.Cleanout:SetShowAll(false)
 M.dumpErrors("final")

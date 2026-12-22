@@ -42,6 +42,13 @@ Decisions made with the user that still apply. Newest context first within each 
 * **Who took what:** both a Ledger view (By member / Newest first / Withdrawals only) and the last 3 withdrawals in the Vault item tooltip.
 * Not chosen in the UI review (keep as is unless the user asks): one "..." per Vault row instead of Assign + %, removing *Expand All*, removing the role badge.
 
+## Clean Out (2.0.1 / 2.0.3)
+* Officers only. Items under a limit (default 1g AH per item, set in the window) are suggested for the vendor; withdrawals, returns and the sale gold are booked on **GUILD** (category Clean-out), never on the officer.
+* **Vendor or AH per line** (user, 2026-12-22): every item in the bank can go to the AH (*Show all items*); the limit only suggests vendor items.
+* AH sales are settled **automatically from the "Auction successful" mails**, with a manual *Sold for...* as fallback.
+* Only what really came in is booked: the AH cut and **lost deposits of expired auctions are taken off**; the deposit refund on a sale belongs to the officer who paid it.
+* Unsold items: on the AH again, to a vendor, or back into the bank (evens out on GUILD).
+
 ## Withdrawals
 * An officer at the bank never withdraws before the session's bank log is read; requests already taken out are completed from the log first.
 

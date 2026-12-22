@@ -4,17 +4,17 @@
 
 All notable changes to **Vault Manager** will be documented in this file.
 
-## [2.0.2] - Unreleased
+## [2.0.2] - 2026-12-22
 
 ### Added
 - **Clean Out** can be limited to one or several Guild Bank tabs (the *Tabs* button shows how many items each tab has), and *All* / *None* tick or untick the whole list.
 
-### Fixed
-- The Clean Out price limit can be changed again: typing a new value (also with decimals, like 0.5) and pressing Enter no longer jumps back to 1g.
-
 ### Changed
 - Clean Out stays officers only: members never see the button, the window or the vendor button.
 - The Clean Out window opens next to the main window (or on top of it when there is no room) and always stays in front of it, instead of in the middle of the screen behind it.
+
+### Fixed
+- The Clean Out price limit can be changed again: typing a new value (also with decimals, like 0.5) and pressing Enter no longer jumps back to 1g.
 
 ## [2.0.1] - 2026-12-21
 

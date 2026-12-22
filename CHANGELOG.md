@@ -6,6 +6,9 @@ All notable changes to **Vault Manager** will be documented in this file.
 
 ## [2.0.3] - Unreleased
 
+### Fixed
+- Clean Out showed the AH price of one item next to the vendor price of the whole stack. Both are now for the whole amount; hover a line for the price of one.
+
 ## [2.0.2] - 2026-12-22
 
 ### Added

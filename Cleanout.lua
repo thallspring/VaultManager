@@ -870,6 +870,11 @@ local function CreateRow(content)
         if c.noAH then
             GameTooltip:AddLine("Nobody in the guild has an AH price for this item.", 1, 0.67, 0, true)
         end
+        -- The row shows totals for the whole amount; per item here
+        if (c.count or 1) > 1 then
+            GameTooltip:AddLine(string.format("Each: %sAH, vendor %s", c.ahUnit and (VM:FormatMoneyShort(c.ahUnit) .. " ") or "no price on the ",
+                VM:FormatMoneyShort(c.vendorUnit or 0)), 0.8, 0.8, 0.8)
+        end
         GameTooltip:Show()
     end)
     row:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -906,7 +911,7 @@ function C:RefreshFrame(keepList)
         local on = self:IsSelected(c)
         row.cb:SetChecked(on)
         row.name:SetText(string.format("%dx %s", c.count, c.link or c.name))
-        local ahTxt = c.ahUnit and ("AH " .. VM:FormatMoneyShort(c.ahUnit)) or "|cffffaa00no AH price|r"
+        local ahTxt = c.ahUnit and ("AH " .. VM:FormatMoneyShort(c.ahUnit * c.count)) or "|cffffaa00no AH price|r"
         row.info:SetText(string.format("|cff999999%s|r  %s  vendor %s", (VM.GetTabDisplayName and VM:GetTabDisplayName(c.tab)) or ("Tab " .. c.tab),
             ahTxt, VM:FormatMoneyShort((c.vendorUnit or 0) * c.count)))
         row:Show()

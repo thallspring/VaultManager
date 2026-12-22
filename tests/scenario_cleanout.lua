@@ -97,6 +97,18 @@ check("older own withdrawal untouched", VM.db.ledger.OLD.player ~= "GUILD")
 -- 6) Window builds without errors
 VM.Cleanout:Open(); M.advance(1)
 check("window opens", _G.VaultManagerCleanoutFrame ~= nil)
+-- Row prices are for the whole amount (AH and vendor alike)
+VM.Cleanout:SetThreshold(30000); VM.Cleanout:RefreshFrame(); M.advance(1)
+local totalOK, seen = true, 0
+for _, r in ipairs(_G.VaultManagerCleanoutFrame.scroll.rows) do
+    local c = r.cand
+    if c and c.ahUnit and c.count > 1 and r.__shown then
+        seen = seen + 1
+        local txt = r.info:GetText()
+        if not txt:find("AH " .. VM:FormatMoneyShort(c.ahUnit * c.count), 1, true) then totalOK = false end
+    end
+end
+check("AH price shown for the whole amount", seen > 0 and totalOK)
 
 -- 7) Tab choice: one tab, several tabs, all tabs
 local origTabs = _G.GetNumGuildBankTabs

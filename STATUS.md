@@ -1,6 +1,6 @@
 # Vault Manager — Status
 
-Updated 2026-12-22. Read this together with `CLAUDE.md` (how we work) and `DECISIONS.md` (standing decisions).
+Updated 2026-12-23. Read this together with `CLAUDE.md` (how we work) and `DECISIONS.md` (standing decisions).
 
 ## Versions
 * **Released:** `v2.0.2` (2026-12-22; the user pushes the tag). `main` = 2.0.2. Previous: `v2.0.1` (2026-12-21), `v2.0.0` (2026-12-19).
@@ -18,6 +18,7 @@ Everything below passes `sh tests/run_all.sh` but has not been seen in game.
 0000000000. **Taken-out list (2.0.3-dev.4):** the top of the Clean Out window ("Taken out, not settled yet") shows vendor and AH items; *AH*/*Vendor* switches the line, *Bank* puts it back at the open bank, *Destroy* asks and removes the line (item stays in the bags until deleted by hand); *Sold for...* only on AH lines.
 000000000. **Clean Out to the AH (2.0.3-dev.3):** *Show all items*, set a line to *AH*, withdraw at the bank. At the AH the Clean Out list opens beside the AH window; clicking a line puts a stack in the auction slot (switches to the Auctions tab); post it. Take the "Auction successful" mail gold: chat line "sold on the AH for X", sale gold grows by the sale minus the AH cut (not the deposit refund). Expired mail: chat line with the lost deposit; in the Clean Out window the item shows under "Taken out for the AH" with Sold for... / Vendor / Bank. Deposit sale gold: Ledger GUILD "Clean-out: sale". Unknown on this server: whether `PostAuction` or `StartAuction` is the posting call (both hooked), the invoice fields of AH mails and the AH subject texts (globals used).
 00000000. **Clean Out totals (2.0.3-dev.2):** a stack of 20 shows AH and vendor price for all 20 (user report: AH showed one item, vendor the stack); hovering shows "Each: ... AH, vendor ...".
+00000000. **Promoted members under Legacy (2.0.3-dev.8):** promote a member: they move to the new rank in Roster within a few seconds and never show under Legacy Members. The cause is suspected, not confirmed; if it still happens, ask for the *Guild roster* line of `/vm diag` and the member's name.
 0000000. **Clean Out tabs (2.0.2-dev.2-4):** in game OK at first look (user, 2026-12-22). in the Clean Out window *Tabs: All tabs* opens a tab list with item counts; ticking one tab lists only that tab, several tabs work, *All tabs* resets; the choice is remembered. *All* / *None* tick/untick the list. A member (rank without officer rights) sees no Clean Out button and `/vm cleanout` says it is for officers.
 000000. **Owes without a charge (2.0.1-dev.12):** Mango's Malleable Essence request (13/12, 38g) should leave Unpaid & Awaiting Payment.
 00000. **Ledger entry buttons (2.0.1-dev.11):** Reassign/Pair/X stay on every entry at full strength, no longer pop in/out or fade while scrolling or vanish when the member picker opens.

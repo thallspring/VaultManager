@@ -9,7 +9,7 @@ _G.VaultManager = VM
 VM.PREFIX = "VMGR_V1"
 VM.VERSION = 9
 -- Development build marker: set to e.g. "1.6.0-dev.1 (date)" while testing, nil for releases
-VM.BUILD = "2.0.3-dev.7 (2026-12-22)"
+VM.BUILD = "2.0.3-dev.8 (2026-12-23)"
 VM.OFFICER_MAX_RANK_INDEX = 1
 -- Admin ranks (by index, never by name): 0 = Guild Master, 1 = the guild's built-in officer rank.
 -- Only admin ranks may change Vault Manager configuration (officer ranks, tab rules, guild reset).
@@ -856,6 +856,35 @@ function VM:IsAdminName(name)
     return self:IsAdminRank(self:GetRankIndexForName(name))
 end
 
+-- Ask the server for a fresh guild roster (the client allows one request per 10 seconds)
+local lastRosterRequest
+function VM:RequestRoster()
+    if not IsInGuild() then return end
+    local now = (GetTime and GetTime()) or 0
+    if lastRosterRequest and (now - lastRosterRequest) < 10 then return end
+    lastRosterRequest = now
+    if C_GuildInfo and C_GuildInfo.GuildRoster then
+        C_GuildInfo.GuildRoster()
+    elseif GuildRoster then
+        GuildRoster()
+    end
+end
+
+-- Rank index for a roster entry that came without one: the rank with that name (the lowest when
+-- several share it), else the last known rank of the member, else 99 (no rights)
+local function GuessRankIndex(rankNames, rankName, previous)
+    local found
+    if rankName and rankName ~= "" then
+        for idx, n in pairs(rankNames) do
+            if n == rankName and type(idx) == "number" and (not found or idx > found) then found = idx end
+        end
+    end
+    return found or previous or 99
+end
+
+-- Right after a guild change (e.g. a promotion) the client can report a member without a rank index
+-- or skip the entry while the member count still includes it. Such members are kept: only someone
+-- missing from a complete roster has left the guild.
 function VM:UpdateRosterCache()
     if not IsInGuild() then return end
     local total = GetNumGuildMembers()
@@ -864,11 +893,15 @@ function VM:UpdateRosterCache()
         local levels = {}
         self.db.memberClasses = self.db.memberClasses or {}
         self.db.rankNames = self.db.rankNames or {}
+        local previous = self.db.rosterCache or {}
+        local read, noRank, kept = 0, {}, {}
         for i = 1, total do
             local name, rankName, rankIndex, level, class, _, _, _, _, _, classFileName = GetGuildRosterInfo(i)
             if name then
                 local norm = self:NormalizeName(name)
-                fresh[norm] = rankIndex
+                read = read + 1
+                if rankIndex == nil then noRank[#noRank + 1] = norm end
+                fresh[norm] = rankIndex or GuessRankIndex(self.db.rankNames, rankName, previous[norm])
                 if tonumber(level) then levels[norm] = tonumber(level) end
                 if rankIndex ~= nil and rankName and rankName ~= "" then
                     self.db.rankNames[rankIndex] = rankName
@@ -879,8 +912,20 @@ function VM:UpdateRosterCache()
                 end
             end
         end
+        if read < total then
+            local oldLevels = self.db.memberLevels or {}
+            for name, rank in pairs(previous) do
+                if fresh[name] == nil then
+                    fresh[name] = rank
+                    levels[name] = oldLevels[name]
+                    kept[#kept + 1] = name
+                end
+            end
+        end
         self.db.rosterCache = fresh
         self.db.memberLevels = levels
+        self.rosterRead = { total = total, read = read, noRank = noRank, kept = kept }
+        if read < total or #noRank > 0 then self:RequestRoster() end
     end
     self:InvalidateNameIndex()
     local pName = self:GetPlayerName()
@@ -2238,6 +2283,15 @@ SlashCmdList["VAULTMANAGER"] = function(msg)
         local approver = VM.Comms and VM.Comms.GetEpochApprover and VM.Comms:GetEpochApprover()
         p("Data epoch", string.format("%s (reset approved by %s)", tostring(VM.db and VM.db.dbEpoch), approver or "|cffff5555nobody stored|r"))
         p("Player / canonical", VM:GetPlayerName() .. " / " .. VM:CanonicalActor(VM:GetPlayerName()))
+        VM:UpdateRosterCache()
+        local rr = VM.rosterRead
+        if rr then
+            local function Names(list)
+                table.sort(list)
+                return #list == 0 and "none" or (#list .. " (" .. table.concat(list, ", ", 1, math.min(5, #list)) .. ")")
+            end
+            p("Guild roster", string.format("%d of %d read, without rank: %s, kept from before: %s", rr.read, rr.total, Names(rr.noRank), Names(rr.kept)))
+        end
         p("Sync protocol", "v" .. tostring(VM.VERSION))
         p("Tabs / money log index", tostring(GetNumGuildBankTabs and GetNumGuildBankTabs()) .. " / " .. tostring((MAX_GUILDBANK_TABS or 8) + 1))
         p("Comms queue (high/low)", VM.Comms and VM.Comms.GetQueueSizes and string.format("%d/%d", VM.Comms:GetQueueSizes()) or "?")
@@ -2475,6 +2529,8 @@ initFrame:SetScript("OnEvent", function(_, event, arg1)
             print("|cff00ccff[Vault Manager]|r Loaded (build " .. tostring(VM.BUILD) .. "). Type |cffffff00/vm|r to open.")
         end
     elseif event == "GUILD_ROSTER_UPDATE" then
+        -- true = something changed in the guild (promotion, join, leave) and this client's roster is outdated
+        if arg1 == true then VM:RequestRoster() end
         if not rosterUpdatePending then
             rosterUpdatePending = true
             local function HandleRosterUpdate()

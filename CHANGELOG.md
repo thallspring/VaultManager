@@ -4,7 +4,7 @@
 
 All notable changes to **Vault Manager** will be documented in this file.
 
-## [2.0.3] - Unreleased
+## [2.0.3] - 2026-12-23
 
 ### Added
 - **Clean Out to the AH.** Tick the items and pick *Withdraw* > *For a vendor*, *For the AH* or *Destroy*. *Show all items* also lists items worth more than the limit. At the auction house a list of your AH items opens next to the window; click a line to put a stack in the auction slot, then set the price and post it. Sales are read from the "Auction successful" mails when you take the gold (after the AH cut; the deposit refund stays with you). Items that come back unsold can go on the AH again, to a vendor or back into the bank, and *Sold for...* settles a sale by hand. Deposits lost on expired auctions are taken off the gold the guild gets. Everything is booked on the guild.

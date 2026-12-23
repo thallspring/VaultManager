@@ -10,25 +10,18 @@ All notable changes to **Vault Manager** will be documented in this file.
 - **Clean Out to the AH.** Tick the items and pick *Withdraw* > *For a vendor*, *For the AH* or *Destroy*. *Show all items* also lists items worth more than the limit. At the auction house a list of your AH items opens next to the window; click a line to put a stack in the auction slot, then set the price and post it. Sales are read from the "Auction successful" mails when you take the gold (after the AH cut; the deposit refund stays with you). Items that come back unsold can go on the AH again, to a vendor or back into the bank, and *Sold for...* settles a sale by hand. Deposits lost on expired auctions are taken off the gold the guild gets. Everything is booked on the guild.
 - **Taken out** (button in the Clean Out window, and a task under *Officer to-do* in Notices for the officer who took the items): everything you took out and have not settled yet, for the vendor, for the AH and to destroy. Each line can switch between vendor and AH, go back into the bank, or be marked *Destroy* for items nobody buys (no gold is expected for them). Items to destroy stay on the list until you deleted them from your bags; Vault Manager never deletes anything itself. *Sell* and *Deposit sale gold* only show when there is something to sell or deposit. Clicking the Notices task opens the list.
 - *Withdraw* > *Destroy* asks first and shows what the items are worth.
+- **Clean Out** can be limited to one or several Guild Bank tabs (the *Tabs* button shows how many items each tab has), and *All* / *None* tick or untick the whole list.
 
 ### Changed
 - The guild categories *Raid*, *Member* and *Tabs* are now one: **Guild expense**. Reassign, Assign, + Add Entry, + Request Gold and *Guild pays* no longer ask for a category, and existing Ledger entries show the new name. Amounts do not change.
+- Clean Out stays officers only: members never see the button, the window or the vendor button.
+- An officer testing a development build no longer makes members see "a newer version is available": development builds are not announced as a new version. *Members & Versions* shows them as *dev build*.
+- The Clean Out window opens next to the main window (or on top of it when there is no room) and always stays in front of it, instead of in the middle of the screen behind it.
 
 ### Fixed
 - Members who were just promoted could end up under *Legacy Members* as if they had left the guild. Members now stay in the Roster when the game sends incomplete guild data, and the roster is requested again after a guild change.
 - Clean Out withdrawals could stay on the officer who took the items out instead of moving to the guild, when another member's client recorded them first or they arrived a little later. They are now checked again for a few minutes and after login.
 - Clean Out showed the AH price of one item next to the vendor price of the whole stack. Both are now for the whole amount; hover a line for the price of one.
-
-## [2.0.2] - 2026-12-22
-
-### Added
-- **Clean Out** can be limited to one or several Guild Bank tabs (the *Tabs* button shows how many items each tab has), and *All* / *None* tick or untick the whole list.
-
-### Changed
-- Clean Out stays officers only: members never see the button, the window or the vendor button.
-- The Clean Out window opens next to the main window (or on top of it when there is no room) and always stays in front of it, instead of in the middle of the screen behind it.
-
-### Fixed
 - The Clean Out price limit can be changed again: typing a new value (also with decimals, like 0.5) and pressing Enter no longer jumps back to 1g.
 
 ## [2.0.1] - 2026-12-21

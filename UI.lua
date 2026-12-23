@@ -942,7 +942,7 @@ local function BuildSyncStatusText()
     if #list == 0 then
         table.insert(lines, "|cff999999No other members with Vault Manager seen yet this session.|r")
     end
-    local VS = { older = "|cffff8844older version|r", newer = "|cff26a6f2newer version|r", same = "|cff44dd77same version|r" }
+    local VS = { older = "|cffff8844older version|r", newer = "|cff26a6f2newer version|r", same = "|cff44dd77same version|r", dev = "|cffffaa00dev build|r" }
     local DS = {
         reset = "|cffff5555missed the guild reset (re-sent automatically by the Guild Master / officers)|r",
         behind = "|cffffaa00data behind yours|r",
@@ -955,7 +955,7 @@ local function BuildSyncStatusText()
             table.insert(lines, string.format("|cff999999+%d more|r", #list - 14))
             break
         end
-        local ver = (p.addon and p.addon ~= "") and ("v" .. p.addon) or "unknown"
+        local ver = (p.addon and p.addon ~= "") and ("v" .. p.addon) or (p.build and "dev" or "unknown")
         if p.build then ver = ver .. " |cffffaa00" .. p.build .. "|r" end
         local mins = math.floor((time() - (p.at or time())) / 60)
         local ds = DS[p.dataState] or ""

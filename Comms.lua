@@ -215,7 +215,9 @@ function Comms:GetPeerStatusList()
         if (info.at or 0) >= cutoff then
             local vs = "same"
             local cmp = (info.addon and info.addon ~= "") and VM:CompareVersions(info.addon, myVer) or 0
-            if (tonumber(info.proto) or 0) < (VM.VERSION or 0) or cmp < 0 then
+            if info.build and (not info.addon or info.addon == "") then
+                vs = "dev"
+            elseif (tonumber(info.proto) or 0) < (VM.VERSION or 0) or cmp < 0 then
                 vs = "older"
             elseif (tonumber(info.proto) or 0) > (VM.VERSION or 0) or cmp > 0 then
                 vs = "newer"
@@ -343,6 +345,13 @@ local function ScheduleVersionReply(sender)
     end
 end
 
+-- Version sent to the guild. A dev build sends none (only its build tag), so members are never told
+-- to update to a version that is not on CurseForge yet (older clients skip the notice for "").
+function Comms:GetAdvertisedVersion()
+    if VM.BUILD then return "" end
+    return VM:GetAddonVersion()
+end
+
 function Comms:SendVersion()
     if VM.isUnguilded or not VM.db or not IsInGuild() then return end
     local nowGT = GetTime and GetTime() or 0
@@ -350,7 +359,7 @@ function Comms:SendVersion()
     if (nowGT - (self.lastVersionSentAt or -100)) < 10 then return end
     self.lastVersionSentAt = nowGT
     self:SendRaw(string.format("VER|%d|%d|%s|%s|%d|%d|%d",
-        VM.VERSION, VM.db.dbEpoch or 1, EscapeStr(VM:GetAddonVersion()), EscapeStr(VM.BUILD and (VM.BUILD:match("^(%S+)") or "") or ""),
+        VM.VERSION, VM.db.dbEpoch or 1, EscapeStr(self:GetAdvertisedVersion()), EscapeStr(VM.BUILD and (VM.BUILD:match("^(%S+)") or "") or ""),
         math.floor((VM.db.inventory and VM.db.inventory.lastScan) or 0),
         math.floor(self:GetMaxTimestamp(VM.db.requests, "updatedAt") or 0),
         math.floor(self:GetMaxTimestamp(VM.db.ledger, "updatedAt") or 0)))
@@ -638,7 +647,7 @@ function Comms:SendHello()
     local mainTs = self:GetMaxTimestamp(VM.db.mains, "updatedAt")
     local ruleTs = self:GetRulesMaxTimestamp(VM.db.tabRules)
     local txTs = self:GetMaxTimestamp(VM.db.ledger, "updatedAt")
-    local addonVer = VM:GetAddonVersion()
+    local addonVer = self:GetAdvertisedVersion()
     local build = VM.BUILD and (VM.BUILD:match("^(%S+)") or "") or ""
     local needTs = (VM.Needs and VM.Needs.GetMaxTimestamp) and VM.Needs.GetMaxTimestamp() or 0
     -- Field 12 (2.0+): newest entry of the guild price list
@@ -806,7 +815,8 @@ function Comms:OnMessageReceived(msg, sender)
             txTs = tonumber(parts[8]) or 0,
         })
         local peerVer = UnescapeStr(parts[4] or "")
-        if peerVer ~= "" and VM:IsNewerVersion(peerVer, VM:GetAddonVersion()) then
+        local peerIsDev = parts[5] ~= nil and parts[5] ~= ""
+        if peerVer ~= "" and not peerIsDev and VM:IsNewerVersion(peerVer, VM:GetAddonVersion()) then
             VM.newerVersionAvailable = true
         end
         ScheduleUIRefresh()
@@ -963,7 +973,9 @@ function Comms:OnMessageReceived(msg, sender)
             self:BroadcastResetRequest()
         end
 
-        local hasNewerAddon = peerAddonVer and (peerAddonVer ~= "") and VM:IsNewerVersion(peerAddonVer, VM:GetAddonVersion())
+        -- A dev build is never announced as a newer version (it is not on CurseForge)
+        local peerIsDev = #parts >= 10 and parts[10] ~= ""
+        local hasNewerAddon = peerAddonVer and (peerAddonVer ~= "") and not peerIsDev and VM:IsNewerVersion(peerAddonVer, VM:GetAddonVersion())
         local hasNewerProto = (peerVersion > VM.VERSION)
 
         if hasNewerAddon or hasNewerProto then

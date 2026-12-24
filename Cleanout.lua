@@ -557,6 +557,17 @@ function C:Sell(onDone)
     Step()
 end
 
+-- Sale gold is deposited in whole gold, rounded like request prices (nearest gold, at least 1g);
+-- capped to the whole gold in the bags. Returns the amount to deposit (0 = nothing).
+function C:GetDepositAmount(saleGold, money)
+    local sale = math.floor(tonumber(saleGold) or 0)
+    if sale <= 0 then return 0 end
+    local amount = math.max(10000, math.floor((sale + 5000) / 10000) * 10000)
+    money = tonumber(money)
+    if money and money < amount then amount = math.floor(money / 10000) * 10000 end
+    return math.max(0, amount)
+end
+
 function C:DepositSaleGold()
     if not VM:IsOfficer() then return end
     local s = self:GetState()
@@ -565,14 +576,21 @@ function C:DepositSaleGold()
         VM:Print("|cffffaa00Open the Guild Bank first.|r")
         return
     end
-    local amount = math.min(tonumber(s.saleGold) or 0, (GetMoney and GetMoney()) or 0)
-    if amount <= 0 then
+    local sale = tonumber(s.saleGold) or 0
+    if sale <= 0 then
         VM:Print("No sale gold to deposit.")
+        return
+    end
+    local amount = self:GetDepositAmount(sale, (GetMoney and GetMoney()) or 0)
+    if amount <= 0 then
+        VM:Print("|cffffaa00You need at least 1g in your bags to deposit the sale gold.|r")
         return
     end
     if not DepositGuildBankMoney then return end
     table.insert(s.gold, { amount = amount, at = time() })
-    s.saleGold = math.max(0, (tonumber(s.saleGold) or 0) - amount)
+    -- The whole rounded amount settles the sale; only a deposit cut short by the bags leaves a rest
+    local full = self:GetDepositAmount(sale)
+    s.saleGold = (amount >= full) and 0 or math.max(0, sale - amount)
     DepositGuildBankMoney(amount)
     VM:Print(string.format("Clean Out: deposited %s. It is booked on the guild (Clean-out).", VM:FormatMoney(amount)))
     if VM.BankScanner and VM.BankScanner.SchedulePostWithdrawScan then VM.BankScanner:SchedulePostWithdrawScan() end
@@ -1763,7 +1781,9 @@ function C:RefreshTakenFrame()
     local parts = {}
     if #items == 0 then table.insert(parts, "Nothing taken out.") end
     if toSell > 0 then table.insert(parts, string.format("In your bags to sell: %d item(s) (%s)", toSell, VM:FormatMoneyShort(sellValue))) end
-    if saleGold > 0 then table.insert(parts, "Sale gold to deposit: " .. VM:FormatMoneyShort(saleGold))
+    if saleGold > 0 then
+        local dep = self:GetDepositAmount(saleGold)
+        table.insert(parts, "Sale gold: " .. VM:FormatMoneyShort(saleGold) .. (dep ~= saleGold and (", deposit " .. VM:FormatMoneyShort(dep) .. " (whole gold)") or ""))
     elseif saleGold < 0 then table.insert(parts, "Lost AH deposits: " .. VM:FormatMoneyShort(-saleGold) .. " (taken off the next sale)") end
     f.pending:SetText(table.concat(parts, "   "))
 

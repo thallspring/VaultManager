@@ -6,6 +6,9 @@ All notable changes to **Vault Manager** will be documented in this file.
 
 ## [2.0.4] - Unreleased
 
+### Changed
+- Clean Out deposits the sale gold in whole gold, rounded like request prices (to the nearest gold, at least 1g). The Taken out window shows the amount that will be deposited.
+
 ## [2.0.3] - 2026-12-23
 
 ### Added

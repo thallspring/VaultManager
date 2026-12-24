@@ -78,9 +78,9 @@ VM.Cleanout:DepositSaleGold(); M.advance(1)
 VM.BankScanner:ForceScan(); M.advance(8)
 local dep
 for _, tx in pairs(VM.db.ledger) do
-    if tx.itemLink == "GOLD" and tx.type == "IN" and (tx.unitPriceAtTime or 0) == expected then dep = tx end
+    if tx.itemLink == "GOLD" and tx.type == "IN" and (tx.unitPriceAtTime or 0) == 10000 then dep = tx end
 end
-check("sale deposit booked on GUILD", dep and dep.player == "GUILD" and dep.guildCategory == "CLEANOUT" and dep.source == "BANK_MONEY_LOG")
+check("sale gold under 1g deposited as 1g, booked on GUILD", dep and dep.player == "GUILD" and dep.guildCategory == "CLEANOUT" and dep.source == "BANK_MONEY_LOG")
 check("nothing left to deposit", VM.Cleanout:GetState().saleGold == 0 and #VM.Cleanout:GetState().gold == 0)
 
 -- 5) Entry booked on the officer elsewhere (e.g. scanned by another member) is moved to GUILD
@@ -239,7 +239,8 @@ check("return booked on GUILD", backTx and backTx.player == "GUILD" and backTx.n
 
 -- Deposit the whole sale gold: booked on GUILD
 M.money = M.money + 400000
-local due = st.saleGold
+local due = VM.Cleanout:GetDepositAmount(st.saleGold)
+check("deposit rounded to whole gold", due % 10000 == 0 and math.abs(due - st.saleGold) <= 5000)
 VM.Cleanout:DepositSaleGold(); M.advance(1)
 VM.BankScanner:ForceScan(); M.advance(8)
 local saleTx
@@ -281,6 +282,12 @@ local junkBack = 0
 for _, it in pairs(M.bank.tabs[1]) do if it.id == JUNK then junkBack = junkBack + it.count end end
 check("vendor item put back in the bank", junkBack >= 3 and st.sell[JUNK] == nil)
 VM.Cleanout:SetShowAll(false)
+
+-- 8b) Rounding like requests: nearest whole gold, at least 1g, capped to the gold in the bags
+check("rounding: 12g49 -> 12g", VM.Cleanout:GetDepositAmount(124900) == 120000)
+check("rounding: 12g50 -> 13g", VM.Cleanout:GetDepositAmount(125000) == 130000)
+check("rounding: 30s -> 1g", VM.Cleanout:GetDepositAmount(3000) == 10000)
+check("rounding: capped to whole gold in bags", VM.Cleanout:GetDepositAmount(125000, 75000) == 70000)
 
 -- 9) Withdraw menu: Destroy asks first, takes the stacks out, keeps them listed until deleted
 for k in pairs(M.bags[0]) do M.bags[0][k] = nil end

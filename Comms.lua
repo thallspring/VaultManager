@@ -654,8 +654,10 @@ function Comms:SendHello()
     local priceTs = (VM.Prices and VM.Prices.GetMaxTs) and VM.Prices:GetMaxTs() or 0
     -- Field 13 (2.0+): newest item price rule
     local itemRuleTs = (VM.ItemRules and VM.ItemRules.GetMaxTs) and VM.ItemRules:GetMaxTs() or 0
-    self:SendRaw(string.format("HELLO|%d|%d|%d|%d|%d|%d|%d|%s|%s|%d|%d|%d",
-        VM.VERSION, epoch, invTs, reqTs, mainTs, ruleTs, txTs, EscapeStr(addonVer), EscapeStr(build), needTs, priceTs, itemRuleTs))
+    -- Field 14 (2.0.4+): newest member status set by hand
+    local statusTs = VM.MemberStatus:GetMaxTs()
+    self:SendRaw(string.format("HELLO|%d|%d|%d|%d|%d|%d|%d|%s|%s|%d|%d|%d|%d",
+        VM.VERSION, epoch, invTs, reqTs, mainTs, ruleTs, txTs, EscapeStr(addonVer), EscapeStr(build), needTs, priceTs, itemRuleTs, statusTs))
     -- After the normal catch-up: ask about requests that are still open here
     if C_Timer and C_Timer.After then
         C_Timer.After(25, function() Comms:CheckOpenRequests() end)
@@ -887,6 +889,14 @@ function Comms:OnMessageReceived(msg, sender)
         return
     end
 
+    if cmd == "MSTAT" then
+        if VM.MemberStatus:OnMessage(parts, fromOfficer) then
+            MarkDataReceived()
+            ScheduleUIRefresh()
+        end
+        return
+    end
+
     if cmd == "NEED" or cmd == "NOFFER" then
         if VM.Needs then
             VM.Needs:NoteNeedTraffic()
@@ -953,6 +963,11 @@ function Comms:OnMessageReceived(msg, sender)
         if #parts >= 13 and peerEpoch == myEpoch and VM.ItemRules then
             VM.ItemRules:OnPeerHello(tonumber(parts[13]) or 0)
         end
+        -- Member status set by hand (2.0.4+ peers send their newest mark time as field 14)
+        local peerStatusTs = tonumber(parts[14])
+        if peerStatusTs and peerEpoch == myEpoch then
+            VM.MemberStatus:OnPeerHello(peerStatusTs)
+        end
         if peerEpoch < myEpoch then
             -- Peer missed a reset: admins re-announce the GM-approved epoch so it can catch up
             if VM:IsAdmin() and self:GetEpochApprover() and (GetTime() - lastEpochRelayAt) > 60 then
@@ -1015,6 +1030,7 @@ function Comms:OnMessageReceived(msg, sender)
             or (peerMainTs > myMainTs)
             or (peerRuleTs > myRuleTs)
             or (peerTxTs > myTxTs)
+            or (fromOfficer and (peerStatusTs or 0) > VM.MemberStatus:GetMaxTs())
 
         if peerHasNewer then
             self.peerHasNewerData = true

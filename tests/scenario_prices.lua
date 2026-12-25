@@ -104,7 +104,7 @@ check("HELLO with older price data gets the prices", answers >= 2)
 check("price messages fit 255 bytes", maxLen > 0 and maxLen <= 255)
 check("HELLO announces the newest price time", (function()
     VM.Comms:SendHello(); M.advance(2)
-    for _, m in ipairs(M.sent) do if m:find("^HELLO|") then return m:find("|" .. P:GetMaxTs() .. "|%d+|Test Guild") ~= nil end end
+    for _, m in ipairs(M.sent) do if m:find("^HELLO|") then return m:find("|" .. P:GetMaxTs() .. "|%d+|%d+|Test Guild") ~= nil end end
 end)())
 
 -- 7) Another member already answered: no second answer

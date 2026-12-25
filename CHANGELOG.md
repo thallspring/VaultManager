@@ -9,6 +9,7 @@ All notable changes to **Vault Manager** will be documented in this file.
 ### Added
 - **Vendored** on vendor lines in Clean Out's *Taken out* list: for items you already sold at a vendor by hand, Vault Manager counts the vendor price of what is no longer in your bags, closes the line and adds the gold to the sale gold to deposit. Selling clean-out items by hand while a vendor is open is now counted by itself.
 - **Deposited by hand** in Clean Out's *Taken out* window: if you already put the sale gold into the Guild Bank yourself, pick that deposit from your last ones. It is moved from you to the guild as clean-out sale gold, and the sale gold is settled, so nothing is deposited twice.
+- **Status** on each main character in the Roster (officers): mark a member *Legacy* or *Active* by hand when the guild list gets it wrong. The choice is shared with the whole guild, applies in Roster, Ledger and Ranking, is shown as *[Set by hand]* and stays until an officer picks *Automatic* again. Balances and officer rights do not change.
 
 ### Changed
 - Clean Out deposits the sale gold in whole gold, rounded like request prices (to the nearest gold, at least 1g). The Taken out window shows the amount that will be deposited.

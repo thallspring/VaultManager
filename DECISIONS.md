@@ -40,6 +40,7 @@ Decisions made with the user that still apply. Newest context first within each 
 * An officer withdrawing their own request without enough gold in their bags gets no "pay now" popup, only a notice to pay later with *Paid*.
 * When another addon (e.g. EllesmereUI) has taken over the minimap button, Vault Manager does not move it; drag and *Reset Position* still force it.
 * **UI simplification (2.0.1):** tab names Vault, Requests, Guild Needs, Ledger, Ranking, Roster, Settings. Members see their own requests first, other members' requests in one closed section. Members do not see officer settings or guild configuration; sync/maintenance sits under a closed *Advanced* section. Request rows show only the next step plus Cancel/Reject; rare actions go under a "..." menu. *Scan Now* only at the open bank. Ledger: one *+ Add Entry* button; entry buttons (Reassign/Pair/X) always shown at full strength, no hover show/hide or dimming (user, 2026-12-21: hover pop-in and fading were unstable).
+* **Member status by hand** (user, 2026-12-25): officers can mark a member Legacy or Active; the mark is shared with the whole guild, wins over the guild list until an officer picks Automatic, and changes only the display (no balances, no rights).
 * **Who took what:** both a Ledger view (By member / Newest first / Withdrawals only) and the last 3 withdrawals in the Vault item tooltip.
 * Not chosen in the UI review (keep as is unless the user asks): one "..." per Vault row instead of Assign + %, removing *Expand All*, removing the role badge.
 

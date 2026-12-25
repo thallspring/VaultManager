@@ -9,7 +9,7 @@ _G.VaultManager = VM
 VM.PREFIX = "VMGR_V1"
 VM.VERSION = 9
 -- Development build marker: set to e.g. "1.6.0-dev.1 (date)" while testing, nil for releases
-VM.BUILD = "2.0.4-dev.4 (2026-12-25)"
+VM.BUILD = "2.0.4-dev.5 (2026-12-25)"
 VM.OFFICER_MAX_RANK_INDEX = 1
 -- Admin ranks (by index, never by name): 0 = Guild Master, 1 = the guild's built-in officer rank.
 -- Only admin ranks may change Vault Manager configuration (officer ranks, tab rules, guild reset).
@@ -205,6 +205,8 @@ local function InitGuildSubTables(db)
     db.rosterCache = db.rosterCache or {}
     db.memberClasses = db.memberClasses or {}
     db.rankNames = db.rankNames or {}
+    db.lastRanks = db.lastRanks or {}
+    db.memberStatus = db.memberStatus or {}
     db.archivedMembers = db.archivedMembers or {}
     db.tabRules = db.tabRules or {}
     db.scanMetadata = db.scanMetadata or db.inventory
@@ -924,6 +926,9 @@ function VM:UpdateRosterCache()
         end
         self.db.rosterCache = fresh
         self.db.memberLevels = levels
+        -- Last known rank per name, kept after a member disappears from the guild list
+        self.db.lastRanks = self.db.lastRanks or {}
+        for name, rank in pairs(fresh) do self.db.lastRanks[name] = rank end
         self.rosterRead = { total = total, read = read, noRank = noRank, kept = kept }
         if read < total or #noRank > 0 then self:RequestRoster() end
     end
@@ -968,7 +973,8 @@ function VM:GetRankName(rankIndex)
     return "Rank " .. tostring(rankIndex)
 end
 
-function VM:IsLegacyMember(charName)
+-- Not in the guild list (a mark set by hand in the Roster is ignored)
+function VM:IsMissingFromRoster(charName)
     local norm = self:NormalizeName(charName)
     if norm == "" or norm == "UNATTRIBUTED" or norm == "GUILD" then return false end
     if not self.db or not self.db.rosterCache or not next(self.db.rosterCache) then return false end
@@ -976,6 +982,144 @@ function VM:IsLegacyMember(charName)
         return false
     end
     return true
+end
+
+-- Former member as shown in Roster, Ledger and Ranking: a mark set by hand wins over the guild list.
+-- For display only; rights and deliveries use the guild list itself (IsMissingFromRoster).
+function VM:IsLegacyMember(charName)
+    local state = self.MemberStatus:Get(charName)
+    if state then return state == "L" end
+    return self:IsMissingFromRoster(charName)
+end
+
+--------------------------------------------------------------------------------
+-- Member status set by hand (2.0.4): officers can mark a member Legacy or Active when the guild list
+-- gets it wrong. Synced to everyone, stays until an officer sets it back to Automatic.
+--   db.memberStatus[name] = { state = "L" | "A" | "-" (automatic again), rank, at, by }
+-- Message: MSTAT|<mode>|<name>:<state>:<rank>:<at>:<by>,...  (always the whole list; rank -1 = unknown)
+--------------------------------------------------------------------------------
+VM.MemberStatus = {}
+local MS = VM.MemberStatus
+MS.STATES = { L = true, A = true, ["-"] = true }
+MS.UNKNOWN_RANK = 998
+local STATUS_ANSWER_SUPPRESS = 15
+
+local function StatusStore()
+    if not VM.db then return {} end
+    VM.db.memberStatus = VM.db.memberStatus or {}
+    return VM.db.memberStatus
+end
+
+-- "L", "A" or nil (automatic), plus the stored entry
+function MS:Get(charName)
+    local store = StatusStore()
+    if not next(store) then return nil end
+    local norm = VM:NormalizeName(charName)
+    if norm == "" or norm == "GUILD" or norm == "UNATTRIBUTED" then return nil end
+    local roster = VM.db.rosterCache
+    local e = store[(roster and VM:ResolveNameKey(roster, norm)) or norm] or store[norm]
+    if type(e) == "table" and (e.state == "L" or e.state == "A") then return e.state, e end
+    return nil
+end
+
+-- Rank to show for a member marked Active who is missing from the guild list
+function MS:GetShownRank(name)
+    local rank = VM.db.lastRanks and VM.db.lastRanks[name]
+    local e = StatusStore()[name]
+    rank = tonumber(rank) or (e and tonumber(e.rank))
+    if not rank or rank < 0 or rank >= 99 then return self.UNKNOWN_RANK end
+    return rank
+end
+
+function MS:GetMaxTs()
+    local m = 0
+    for _, e in pairs(StatusStore()) do
+        local at = tonumber(e.at) or 0
+        if at > m then m = at end
+    end
+    return m
+end
+
+local function StatusField(s)
+    return (tostring(s or ""):gsub("[|:,%%\n\r]", ""))
+end
+
+local function SendStatuses(mode)
+    if not VM.Comms then return end
+    local list = {}
+    for name, e in pairs(StatusStore()) do list[#list + 1] = { name = name, e = e } end
+    table.sort(list, function(a, b)
+        local x, y = tonumber(a.e.at) or 0, tonumber(b.e.at) or 0
+        if x ~= y then return x > y end
+        return a.name < b.name
+    end)
+    local head = "MSTAT|" .. mode .. "|"
+    local limit = 254 - 1 - #((GetGuildInfo("player")) or "")
+    local parts, len = {}, #head
+    local function Flush()
+        if #parts > 0 then VM.Comms:SendRaw(head .. table.concat(parts, ",")) end
+        parts, len = {}, #head
+    end
+    for _, item in ipairs(list) do
+        local e = item.e
+        local s = string.format("%s:%s:%d:%d:%s", StatusField(item.name), e.state, tonumber(e.rank) or -1, tonumber(e.at) or 0, StatusField(e.by))
+        if len + #s + 1 > limit then Flush() end
+        parts[#parts + 1] = s
+        len = len + #s + 1
+    end
+    Flush()
+end
+
+-- Officer: state "L" (Legacy), "A" (Active) or nil (the guild list decides again)
+function MS:Set(charName, state)
+    if not VM:IsOfficer() then return false end
+    state = state or "-"
+    local name = VM:CanonicalActor(charName)
+    if not self.STATES[state] or name == "" or name == "GUILD" or name == "UNATTRIBUTED" then return false end
+    local store = StatusStore()
+    local old = store[name]
+    if ((old and old.state) or "-") == state then return false end
+    -- Always newer than the mark it replaces, also when that came from a PC with a clock ahead
+    local at = math.max(VM:ServerNow(), (old and tonumber(old.at) or 0) + 1)
+    store[name] = { state = state, rank = (VM.db.lastRanks and VM.db.lastRanks[name]) or (old and old.rank) or -1,
+        at = at, by = VM:CanonicalActor(VM:GetPlayerName()) }
+    SendStatuses("p")
+    if VM.UI then VM.UI:RefreshAll() end
+    return true
+end
+
+-- Only officers' marks are accepted; newest wins
+function MS:OnMessage(parts, fromOfficer)
+    if not fromOfficer then return false end
+    local store, now, changed = StatusStore(), VM:ServerNow(), false
+    for entry in tostring(parts[3] or ""):gmatch("[^,]+") do
+        local n, state, rank, at, by = entry:match("^([^:]+):([LA%-]):(%-?%d+):(%d+):([^:]*)$")
+        local name = n and VM:NormalizeName(n) or ""
+        at = tonumber(at)
+        if name ~= "" and name ~= "GUILD" and name ~= "UNATTRIBUTED" and at <= now + 300 then
+            if parts[2] == "r" and at >= (self.answerSeenTs or 0) then
+                self.answerSeenTs, self.answerSeenAt = at, GetTime()
+            end
+            local old = store[name]
+            if not old or at > (tonumber(old.at) or 0) then
+                store[name] = { state = state, rank = tonumber(rank), at = at, by = by }
+                changed = true
+            end
+        end
+    end
+    return changed
+end
+
+-- A peer has older marks (HELLO field 14): one officer answers with the list
+function MS:OnPeerHello(peerTs)
+    if self.answerPending or not VM:IsOfficer() or self:GetMaxTs() <= (tonumber(peerTs) or 0) then return end
+    self.answerPending = true
+    local function Run()
+        MS.answerPending = nil
+        if (MS.answerSeenTs or 0) >= MS:GetMaxTs() and (GetTime() - (MS.answerSeenAt or 0)) < STATUS_ANSWER_SUPPRESS then return end
+        SendStatuses("r")
+    end
+    if C_Timer and C_Timer.After then C_Timer.After(2 + math.random() * 6, Run) else Run() end
 end
 
 function VM:MigrateMainsFormat()
@@ -1150,14 +1294,21 @@ function VM:GetGuildRosterNames(includeLegacy)
     local active = {}
     local seen = {}
 
+    -- Marks set by hand decide first: Legacy leaves the active list, Active joins it
+    local legacy = {}
     for name in pairs(self.db.rosterCache) do
-        table.insert(active, name)
+        table.insert(self:IsLegacyMember(name) and legacy or active, name)
         seen[name] = true
+    end
+    for name, e in pairs(self.db.memberStatus or {}) do
+        if e.state ~= "-" and not seen[name] and self:IsMissingFromRoster(name) then
+            table.insert(e.state == "A" and active or legacy, name)
+            seen[name] = true
+        end
     end
     table.sort(active)
 
     if includeLegacy then
-        local legacy = {}
         for char in pairs(self.db.mains) do
             if char ~= "UNATTRIBUTED" and char ~= "GUILD" and not seen[char] then
                 local canon = self:GetMainFor(char)
@@ -1207,7 +1358,11 @@ function VM:GetRosterHierarchy(includeLegacy)
         table.sort(alts)
         local isLeg = self:IsLegacyMember(mainName)
         local rankIdx = isLeg and 999 or self:GetMemberRankIndex(mainName)
+        if not isLeg and rankIdx >= 999 and self.MemberStatus:Get(mainName) == "A" then
+            rankIdx = self.MemberStatus:GetShownRank(mainName)
+        end
         local rankName = isLeg and "Legacy Members" or self:GetRankName(rankIdx)
+        if rankIdx == self.MemberStatus.UNKNOWN_RANK then rankName = "Rank unknown" end
         table.insert(hierarchy, {
             name = mainName,
             isLegacy = isLeg,

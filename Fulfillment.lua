@@ -43,7 +43,7 @@ Fulfillment.prepareBusy = false
 function Fulfillment:IsPreparerGone(req)
     local by = req and req.preparedBy or ""
     if by == "" then return false end
-    if VM:IsLegacyMember(by) then return true end
+    if VM:IsMissingFromRoster(by) then return true end
     local roster = VM.db and VM.db.rosterCache
     return (roster and next(roster) ~= nil and not VM:IsOfficerName(by)) and true or false
 end

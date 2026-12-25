@@ -927,6 +927,7 @@ local TAB_HELP = {
             "• Linking alts to a main makes the Ledger and Ranking count all characters of one player together.\n\n" ..
             "|cffffaa00Officers|r\n" ..
             "• |cff26a6f2Set as Alt|r / |cffff5555Unlink|r manage alt links for the whole guild.\n" ..
+            "• |cff26a6f2Status|r marks a main character (and its alts) Legacy or Active by hand when the guild list gets it wrong. It stays until someone picks Automatic again, and changes only how the member is shown, not balances or rights.\n" ..
             "• |cff26a6f2Auto-Suggest Alts|r proposes links from matching notes; check them before saving.",
     },
 }
@@ -5083,6 +5084,18 @@ function UI:BuildRosterPanel(panel)
     panel.treeScroll = CreateScrollArea(panel, -44, 8)
 end
 
+-- Officers: Automatic / Legacy / Active for a main character (its alts follow)
+function UI:OpenMemberStatusMenu(anchor, name)
+    if not VM:IsOfficer() then return end
+    self:OpenChoiceMenu(anchor, {
+        { key = "AUTO", label = "Automatic", tip = "The guild list decides. Right now: " .. (VM:IsMissingFromRoster(name) and "not in the guild list (Legacy)." or "in the guild list (active).") },
+        { key = "L", label = "Legacy", tip = "Show as a former member for the whole guild, whatever the guild list says." },
+        { key = "A", label = "Active", tip = "Keep in the Roster under the last known rank for the whole guild, also when missing from the guild list." },
+    }, VM.MemberStatus:Get(name) or "AUTO", function(key)
+        VM.MemberStatus:Set(name, key ~= "AUTO" and key or nil)
+    end, 120)
+end
+
 local function CreateRosterRow(content)
     local row = CreateFrame("Frame", nil, content, "BackdropTemplate")
     row:SetSize(732, 26)
@@ -5107,6 +5120,22 @@ local function CreateRosterRow(content)
 
     row.btn2 = CreateModernButton(row, 85, 20, "Unlink", THEME.red)
     row.btn2:SetPoint("RIGHT", -6, 0)
+
+    -- Main rows only (the place of Unlink on alt rows)
+    row.statusBtn = CreateModernButton(row, 85, 20, "Status", THEME.accent)
+    row.statusBtn:SetPoint("RIGHT", -6, 0)
+    row.statusBtn:SetScript("OnClick", function(selfBtn)
+        GameTooltip:Hide()
+        if row.charName then UI:OpenMemberStatusMenu(selfBtn, row.charName) end
+    end)
+    row.statusBtn:HookScript("OnEnter", function(selfBtn)
+        local _, e = VM.MemberStatus:Get(row.charName)
+        GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
+        GameTooltip:SetText(e and string.format("Set by hand by %s, %s ago.", (e.by or "") ~= "" and e.by or "an officer", VM:FormatAgo(math.max(0, VM:ServerNow() - (tonumber(e.at) or 0))))
+            or "Mark this member Legacy or Active by hand when the guild list gets it wrong.", 1, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    row.statusBtn:HookScript("OnLeave", function() GameTooltip:Hide() end)
 
     row:SetScript("OnEnter", function(selfRow)
         selfRow:SetBackdropColor(THEME.rowHover[1], THEME.rowHover[2], THEME.rowHover[3], 1)
@@ -5353,14 +5382,20 @@ function UI:RefreshRoster()
                 hasAlts and string.format(" |cff888888(%d alts)|r", #alts) or ""))
         end
 
+        if VM.MemberStatus:Get(mainName) then
+            row.label:SetText(row.label:GetText() .. " |cffffaa00[Set by hand]|r")
+        end
+
         local mainLvl = LevelOf(mainName)
         row.levelText:SetText(mainLvl and ("|cffccccccLvl " .. mainLvl .. "|r") or "")
 
         if isOff then
             row.btn1:Show()
             row.btn1:SetText("Set as Alt")
+            row.statusBtn:Show()
         else
             row.btn1:Hide()
+            row.statusBtn:Hide()
         end
         row.btn2:Hide()
 
@@ -5385,6 +5420,7 @@ function UI:RefreshRoster()
                     subRow:SetPoint("TOPLEFT", 4, -y)
 
                     subRow.expandBtn:Hide()
+                    subRow.statusBtn:Hide()
                     subRow.label:SetPoint("LEFT", 44, 0)
                     subRow.label:SetText(string.format("|cff888888└─ |r%s", VM:ColorizeName(altName)))
                     local altLvl = LevelOf(altName)

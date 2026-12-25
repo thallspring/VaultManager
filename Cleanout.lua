@@ -1069,6 +1069,45 @@ local function IsGoldTx(tx)
     return tonumber(tx.itemID) == 0 or tx.itemLink == "GOLD"
 end
 
+-- Gold this officer deposited by hand in the last 14 days and that is booked on them (newest first):
+-- candidates for "Deposited by hand"
+function C:GetHandDeposits()
+    local list = {}
+    if not VM.db or not VM.db.ledger then return list end
+    local me = VM:GetPlayerName()
+    local now = (VM.ServerNow and VM:ServerNow()) or time()
+    for _, tx in pairs(VM.db.ledger) do
+        if type(tx) == "table" and not tx.deleted and not tx.voided and not tx.isDerived and IsGoldTx(tx)
+            and tx.source == "BANK_MONEY_LOG" and VM:NormalizeAction(tx.type) == "IN"
+            and VM:NormalizeName(tx.player) ~= "GUILD"
+            and VM:IsSameCharacter(tx.rawSender or tx.player, me)
+            and now - (tonumber(tx.timestamp) or 0) <= 14 * 86400 then
+            table.insert(list, tx)
+        end
+    end
+    table.sort(list, function(a, b) return (tonumber(a.timestamp) or 0) > (tonumber(b.timestamp) or 0) end)
+    while #list > 8 do table.remove(list) end
+    return list
+end
+
+-- A deposit made by hand pays the sale gold: it moves from the officer to the guild (Clean-out)
+function C:ClaimHandDeposit(txId)
+    local s = self:GetState()
+    local tx = VM.db and VM.db.ledger and VM.db.ledger[txId]
+    if not s or not tx or not VM.Comms then return false end
+    local amount = (tonumber(tx.unitPriceAtTime) or 0) * (tonumber(tx.count) or 1)
+    local sale = tonumber(s.saleGold) or 0
+    BookOnGuild(tx, "Clean-out: sale")
+    if amount >= self:GetDepositAmount(sale) then s.saleGold = 0 else s.saleGold = math.max(0, sale - amount) end
+    if VM.Ledger and VM.Ledger.InvalidateRequestIndex then VM.Ledger:InvalidateRequestIndex() end
+    VM:Print(string.format("Clean Out: your deposit of %s is now booked on the guild as clean-out sale gold.", VM:FormatMoney(amount)))
+    if self.RefreshTakenFrame then self:RefreshTakenFrame() end
+    if self.RefreshFrame then self:RefreshFrame(true) end
+    if VM.Notices and VM.Notices.RequestCheck then VM.Notices:RequestCheck() end
+    if VM.UI and VM.UI.RefreshAll then VM.UI:RefreshAll() end
+    return true
+end
+
 -- Called by the money log scan before a deposit is booked: returns the transaction when it was one of
 -- this character's clean-out deposits (never booked as a transfer of held member payments)
 function C:ClaimGoldDeposit(actor, copper, ts)
@@ -1715,6 +1754,11 @@ function C:CreateTakenFrame()
     w.AttachHelp(f.depBtn, "At the Guild Bank: deposits the gold from the sales. It is booked on the guild, not as your donation.")
     f.depBtn:SetScript("OnClick", function() C:DepositSaleGold() C:RefreshFrame(true) C:RefreshTakenFrame() end)
 
+    f.handBtn = w.CreateModernButton(f, 150, 26, "Deposited by hand", THEME.accent)
+    f.handBtn:SetPoint("BOTTOMRIGHT", -12, 14)
+    w.AttachHelp(f.handBtn, "You already put the sale gold into the Guild Bank yourself: pick that deposit. It moves from you to the guild and the sale gold is settled.")
+    f.handBtn:SetScript("OnClick", function() C:ToggleHandPicker() end)
+
     f:SetScript("OnShow", function() C:RefreshTakenFrame() end)
     takenFrame = f
 end
@@ -1838,6 +1882,58 @@ function C:RefreshTakenFrame()
     f.depBtn:SetText(bankOpen and "Deposit sale gold" or "Deposit (at the bank)")
     f.depBtn:ClearAllPoints()
     if toSell > 0 then f.depBtn:SetPoint("LEFT", f.sellBtn, "RIGHT", 8, 0) else f.depBtn:SetPoint("BOTTOMLEFT", 12, 14) end
+    f.handBtn:SetShown(saleGold > 0)
+    if f.handPicker and saleGold <= 0 then f.handPicker:Hide() end
+end
+
+-- Picker for "Deposited by hand": the officer's own recent gold deposits
+function C:ToggleHandPicker()
+    local f = takenFrame
+    if not f then return end
+    local p = f.handPicker
+    if p and p:IsShown() then p:Hide() return end
+    local list = self:GetHandDeposits()
+    if #list == 0 then
+        VM:Print("No gold deposit of yours from the last 14 days is booked on you. Use Deposit sale gold at the bank.")
+        return
+    end
+    local w = W()
+    local THEME = w.THEME
+    if not p then
+        p = CreateFrame("Frame", nil, f, "BackdropTemplate")
+        p:SetFrameStrata("FULLSCREEN_DIALOG")
+        p:SetFrameLevel(f:GetFrameLevel() + 20)
+        p:EnableMouse(true)
+        w.ApplyModernBackdrop(p, THEME.bg, THEME.accent)
+        p.title = p:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        p.title:SetPoint("TOPLEFT", 8, -8)
+        p.title:SetText("Which deposit was the sale gold?")
+        p.btns = {}
+        f.handPicker = p
+    end
+    for _, b in ipairs(p.btns) do b:Hide() end
+    local now = (VM.ServerNow and VM:ServerNow()) or time()
+    for i, tx in ipairs(list) do
+        local b = p.btns[i]
+        if not b then
+            b = w.CreateModernButton(p, 220, 20, "", THEME.accent)
+            b:SetScript("OnClick", function(selfBtn)
+                p:Hide()
+                if selfBtn.txId then C:ClaimHandDeposit(selfBtn.txId) end
+            end)
+            p.btns[i] = b
+        end
+        b.txId = tx.id
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", 8, -24 - (i - 1) * 22)
+        local amount = (tonumber(tx.unitPriceAtTime) or 0) * (tonumber(tx.count) or 1)
+        b:SetText(string.format("%s  |cff999999%s ago|r", VM:FormatMoneyShort(amount), VM:FormatAgo(now - (tonumber(tx.timestamp) or now))))
+        b:Show()
+    end
+    p:SetSize(236, 32 + #list * 22)
+    p:ClearAllPoints()
+    p:SetPoint("BOTTOMRIGHT", f.handBtn, "TOPRIGHT", 0, 4)
+    p:Show()
 end
 
 function C:Toggle()

@@ -312,6 +312,31 @@ do
     st.saleGold = sale0
 end
 
+-- 8d) Deposited by hand: an own gold deposit booked on the officer moves to GUILD and settles the sale gold
+do
+    local sale0 = st.saleGold
+    st.saleGold = 22680
+    local me = VM:GetPlayerName()
+    VM.db.ledger.HAND = { id = "HAND", type = "IN", player = me, rawSender = me, attributedTo = me, itemID = 0, itemLink = "GOLD", itemName = "Gold Deposit",
+        count = 1, unitPriceAtTime = 20000, timestamp = VM:ServerNow() - 3600, updatedAt = time() - 3600, source = "BANK_MONEY_LOG" }
+    VM.db.ledger.OTHERDEP = { id = "OTHERDEP", type = "IN", player = "Mango Tidecaller", rawSender = "Mango Tidecaller", itemID = 0, itemLink = "GOLD",
+        count = 1, unitPriceAtTime = 20000, timestamp = VM:ServerNow() - 3600, updatedAt = time() - 3600, source = "BANK_MONEY_LOG" }
+    local found, other = false, false
+    for _, tx in ipairs(VM.Cleanout:GetHandDeposits()) do
+        if tx.id == "HAND" then found = true end
+        if tx.id == "OTHERDEP" then other = true end
+    end
+    check("own hand deposit offered, other members' not", found and not other)
+    VM.Cleanout:OpenTakenFrame(); M.advance(0.2)
+    VM.Cleanout:ToggleHandPicker()
+    check("picker lists the deposit", _G.VaultManagerCleanoutTakenFrame.handPicker ~= nil and _G.VaultManagerCleanoutTakenFrame.handPicker.btns[1].txId ~= nil)
+    VM.Cleanout:ClaimHandDeposit("HAND")
+    check("hand deposit moved to GUILD as clean-out sale", VM.db.ledger.HAND.player == "GUILD" and VM.db.ledger.HAND.guildCategory == "CLEANOUT" and VM.db.ledger.HAND.note == "Clean-out: sale")
+    check("2g covers 2g26s (rounded): sale gold settled", st.saleGold == 0)
+    VM.db.ledger.HAND, VM.db.ledger.OTHERDEP = nil, nil
+    st.saleGold = sale0
+end
+
 -- 9) Withdraw menu: Destroy asks first, takes the stacks out, keeps them listed until deleted
 for k in pairs(M.bags[0]) do M.bags[0][k] = nil end
 st.sell, st.ah, st.destroy = {}, {}, {}

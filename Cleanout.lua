@@ -890,6 +890,36 @@ function C:MarkSold(id, copper)
     Refresh()
 end
 
+-- Vendor items that are no longer in the bags were sold at a vendor by hand (or by another addon):
+-- their vendor value is added to the sale gold and the line closes
+function C:MarkVendored(id, quiet)
+    local s = self:GetState()
+    if not s or not s.sell[id] then return 0 end
+    local n = (tonumber(s.sell[id]) or 0) - BagCount(id)
+    if n <= 0 then
+        if not quiet then VM:Print("It is still in your bags: sell it at a vendor first (Sell clean-out items).") end
+        return 0
+    end
+    local v = (VM:GetItemVendorPrice(id) or 0) * n
+    s.sell[id] = (tonumber(s.sell[id]) or 0) - n
+    if s.sell[id] <= 0 then s.sell[id] = nil end
+    s.saleGold = (tonumber(s.saleGold) or 0) + v
+    VM:Print(string.format("Clean Out: %dx %s counted as sold at a vendor for %s. Deposit it with Deposit sale gold.", n, ItemInfo(id) or ("Item " .. id), VM:FormatMoney(v)))
+    if not quiet then Refresh() end
+    return n
+end
+
+-- At an open vendor: clean-out items that left the bags were sold there
+function C:DetectVendorSales()
+    if not self:IsMerchantOpen() or self.selling then return 0 end
+    local s = self:GetState()
+    if not s then return 0 end
+    local total = 0
+    for id in pairs(s.sell) do total = total + self:MarkVendored(id, true) end
+    if total > 0 then Refresh() end
+    return total
+end
+
 -- Unsold AH items in the bags go to the vendor list instead
 function C:SendToVendor(id)
     local s = self:GetState()
@@ -1428,11 +1458,15 @@ local function CreateAHRow(content)
     row.soldBtn:SetScript("OnClick", function()
         local it = row.item
         if not it then return end
+        if it.kind == "VENDOR" then
+            C:MarkVendored(it.id)
+            return
+        end
         if StaticPopup_Show then
             StaticPopup_Show("VAULTMANAGER_CLEANOUT_SOLD", string.format("%dx %s", it.total, it.link or it.name), nil, { id = it.id })
         end
     end)
-    w.AttachHelp(row.soldBtn, "Enter by hand what you got for all of it (after the AH cut). Normally the sale is read from your mail.")
+    w.AttachHelp(row.soldBtn, "AH: enter by hand what you got for all of it (after the AH cut); normally the sale is read from your mail. Vendor: sold at a vendor already; Vault Manager counts the vendor price of what is no longer in your bags.")
     row:SetScript("OnEnter", function(selfRow)
         local it = selfRow.item
         if not it then return end
@@ -1758,7 +1792,14 @@ function C:RefreshTakenFrame()
         end
         if it.kind ~= "DESTROY" and it.inBags < it.total - it.posted then table.insert(where, it.inBags .. " in bags") end
         row.name:SetText(string.format("%dx %s |cff999999(%s)|r", it.total, it.link or it.name, table.concat(where, ", ")))
-        row.soldBtn:SetShown(it.kind == "AH")
+        row.soldBtn:SetShown(it.kind ~= "DESTROY")
+        if it.kind == "VENDOR" then
+            row.soldBtn:SetText("Vendored")
+            row.soldBtn:SetModernEnabled(it.inBags < it.total)
+        else
+            row.soldBtn:SetText("Sold for...")
+            row.soldBtn:SetModernEnabled(true)
+        end
         row.vendorBtn:SetShown(it.kind ~= "DESTROY")
         row.destroyBtn:SetShown(it.kind ~= "DESTROY")
         if it.kind == "AH" then
@@ -1974,6 +2015,7 @@ ev:SetScript("OnEvent", function(_, event)
         C:RefreshAHPanel()
         return
     elseif event == "BAG_UPDATE_DELAYED" then
+        if C.merchantOpen then C:DetectVendorSales() end
         if C.auctionOpen then C:RefreshAHPanel() end
         if C.merchantOpen then UpdateMerchantButton() end
         C:RefreshTakenFrame()

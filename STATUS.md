@@ -4,7 +4,7 @@ Updated 2026-12-23. Read this together with `CLAUDE.md` (how we work) and `DECIS
 
 ## Versions
 * **Released:** `v2.0.3` (2026-12-23; the user pushes the tag). `main` = 2.0.3. v2.0.2 (2026-12-22) was never tagged, so its notes were folded into 2.0.3. Previous tags: `v2.0.1`, `v2.0.0`.
-* **`develop`:** `2.0.4-dev.2` (Clean Out sale gold deposited in whole gold, rounded like requests; untested in game). `.toc` stays at 2.0.3 until the next release. CHANGELOG section `## [2.0.4] - Unreleased`.
+* **`develop`:** `2.0.4-dev.3` (dev.3: *Vendored* on vendor lines + manual vendor sales counted while a vendor is open; dev.2: Clean Out sale gold deposited in whole gold, rounded like requests; untested in game). User report 2026-12-25: vendor lines with "0 in bags" stayed open after depositing gold several times (items sold by hand, not with the Sell button). `.toc` stays at 2.0.3 until the next release. CHANGELOG section `## [2.0.4] - Unreleased`.
 * 2.0.3 contains: Clean Out to the AH (mail settlement, Sold for...), Taken out window + Notices task, Withdraw menu vendor/AH/destroy, Guild expense merge, roster keeps promoted members (dev.8, cause not confirmed), Clean Out reconcile to GUILD, totals per stack, dev builds without the "newer version" notice (dev.9). Released at the user's request, mostly untested in game.
 
 ## Waiting for the user's in-game test (planned for Sunday)

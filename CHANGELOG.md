@@ -6,6 +6,9 @@ All notable changes to **Vault Manager** will be documented in this file.
 
 ## [2.0.4] - Unreleased
 
+### Added
+- **Vendored** on vendor lines in Clean Out's *Taken out* list: for items you already sold at a vendor by hand, Vault Manager counts the vendor price of what is no longer in your bags, closes the line and adds the gold to the sale gold to deposit. Selling clean-out items by hand while a vendor is open is now counted by itself.
+
 ### Changed
 - Clean Out deposits the sale gold in whole gold, rounded like request prices (to the nearest gold, at least 1g). The Taken out window shows the amount that will be deposited.
 

@@ -255,7 +255,7 @@ for _, r in ipairs(_G.VaultManagerCleanoutTakenFrame.scroll.rows) do
     if r.__shown == true and r.item then kinds[r.item.id .. r.item.kind] = r end
 end
 check("taken-out list shows AH and vendor items", kinds[POT .. "AH"] ~= nil and kinds[LINEN .. "VENDOR"] ~= nil)
-check("vendor line has no Sold for button", kinds[LINEN .. "VENDOR"].soldBtn.__shown == false)
+check("vendor line has a Vendored button", kinds[LINEN .. "VENDOR"].soldBtn.__shown ~= false and kinds[LINEN .. "VENDOR"].soldBtn.label:GetText() == "Vendored")
 -- Notices: personal officer task with the counts; it opens the list
 VM.Notices:InvalidateTasks()
 local coTask
@@ -288,6 +288,29 @@ check("rounding: 12g49 -> 12g", VM.Cleanout:GetDepositAmount(124900) == 120000)
 check("rounding: 12g50 -> 13g", VM.Cleanout:GetDepositAmount(125000) == 130000)
 check("rounding: 30s -> 1g", VM.Cleanout:GetDepositAmount(3000) == 10000)
 check("rounding: capped to whole gold in bags", VM.Cleanout:GetDepositAmount(125000, 75000) == 70000)
+
+-- 8c) Vendor items sold by hand: Vendored counts what left the bags; at an open vendor it is counted by itself
+do
+    for k in pairs(M.bags[0]) do M.bags[0][k] = nil end
+    st.sell, st.ah, st.destroy = {}, {}, {}
+    local sale0 = st.saleGold
+    st.sell[JUNK] = 4                       -- taken out, then sold by hand: nothing in the bags
+    VM.Cleanout:MarkVendored(JUNK)
+    check("Vendored adds the vendor value and closes the line", st.sell[JUNK] == nil and st.saleGold - sale0 == 4 * 25)
+    M.bags[0][1] = { id = LINEN, count = 6 }
+    st.sell[LINEN] = 6
+    VM.Cleanout:MarkVendored(LINEN)
+    check("Vendored does nothing while it is still in the bags", st.sell[LINEN] == 6)
+    M.merchantOpen = true
+    M.fire("MERCHANT_SHOW")
+    M.bags[0][1] = { id = LINEN, count = 2 } -- 4 sold at the vendor by hand
+    M.fire("BAG_UPDATE_DELAYED"); M.advance(0.5)
+    check("selling by hand at a vendor is counted", st.sell[LINEN] == 2 and st.saleGold - sale0 == 4 * 25 + 4 * 13)
+    M.merchantOpen = false
+    M.fire("MERCHANT_CLOSED")
+    st.sell = {}
+    st.saleGold = sale0
+end
 
 -- 9) Withdraw menu: Destroy asks first, takes the stacks out, keeps them listed until deleted
 for k in pairs(M.bags[0]) do M.bags[0][k] = nil end

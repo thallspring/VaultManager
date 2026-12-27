@@ -1097,7 +1097,7 @@ function UI:CreateRequestsHelpModal()
         "• |cffffaa00Awaiting CoD|r — Paid when the CoD money arrives in your mailbox; a returned mail puts the order back to PREPARED.\n" ..
         "• |cffffd700Return to bank|r — Puts the items/gold back in the Guild Bank; request goes back to APPROVED.\n" ..
         "• |cffff5555Cancel|r — Cancels the request (items you keep are charged to you).\n" ..
-        "• |cff44dd77Paid|r / |cffff5555Write Off|r — Settle an unpaid trade; write-offs are charged to GUILD and shown on the member.\n" ..
+        "• |cff44dd77Paid|r / |cffff5555Write Off|r — Settle an unpaid delivery. Gold the member put in the Guild Bank themselves is found and used for Paid. Write-offs are charged to GUILD and shown on the member.\n" ..
         "• |cffff5555Write Off|r (prepared) — If the officer holding an order left the guild."
     )
 end
@@ -3525,7 +3525,10 @@ function UI:RefreshRequests()
     local chargeIdx = (VM.Ledger and VM.Ledger.GetChargeIndex) and VM.Ledger:GetChargeIndex() or { active = {}, cancelled = {} }
     do
         local list = {}
-        for _, h in pairs(custody) do list[#list + 1] = h end
+        -- Officers who left the guild are listed under Legacy Members in the Ledger instead
+        for _, h in pairs(custody) do
+            if not VM:IsLegacyMember(h.name) then list[#list + 1] = h end
+        end
         table.sort(list, function(a, b) return a.held > b.held end)
         local hdr = panel.scroll.heldHeader
         if #list > 0 and isOff then
@@ -3542,7 +3545,7 @@ function UI:RefreshRequests()
                 hdr:SetScript("OnEnter", function(selfHdr)
                     GameTooltip:SetOwner(selfHdr, "ANCHOR_BOTTOM")
                     GameTooltip:AddLine("Member payments held by officers")
-                    GameTooltip:AddLine("Gold members paid by trade or Cash on Delivery stays with the officer who received it until they deposit it in the Guild Bank. Red after 3 days.", 1, 1, 1, true)
+                    GameTooltip:AddLine("Gold members paid by trade or Cash on Delivery stays with the officer who received it until they deposit it in the Guild Bank. Gold a member put in the Guild Bank themselves is not listed. Red after 3 days.", 1, 1, 1, true)
                     for _, h in ipairs(selfHdr.list or {}) do
                         local days = math.floor((time() - (h.oldestAt or time())) / 86400)
                         GameTooltip:AddDoubleLine(h.name, string.format("%s  (oldest %dd)", VM:FormatMoneyPlain(h.held), days), 0.9, 0.9, 0.9, 1, 0.82, 0)
@@ -3820,10 +3823,10 @@ function UI:RefreshRequests()
                         end
                     elseif req.status == "FULFILLED" and owed > 0 and isOff then
                         if req.completedMethod == "MAIL" then
-                            AddBtn("Paid", "DEBT_PAID", "active", THEME.green, "The CoD money arrived (recorded automatically when it shows up in your mailbox).")
+                            AddBtn("Paid", "DEBT_PAID", "active", THEME.green, "The member paid. If they put the gold in the Guild Bank themselves, that deposit is used; otherwise it is recorded as held by you. CoD money is recorded automatically when it shows up in your mailbox.")
                             AddBtn("CoD came back", "COD_RETURNED", "active", THEME.gold, "The CoD mail came back unpaid: the request goes back to PREPARED with you and the charge is reversed.", nil, MORE)
                         else
-                            AddBtn("Paid", "DEBT_PAID", "active", THEME.green, "The member paid the outstanding amount to you (recorded as their payment).")
+                            AddBtn("Paid", "DEBT_PAID", "active", THEME.green, "The member paid. If they put the gold in the Guild Bank themselves, that deposit is used; otherwise it is recorded as held by you.")
                             AddBtn("Write off debt", "DEBT_WRITEOFF", "active", THEME.red, "Write off the unpaid amount: charged to GUILD, shown as unpaid on the member in the Ledger.", nil, MORE)
                         end
                     end
@@ -4204,6 +4207,15 @@ function UI:RefreshLedger()
     local q = STATE.ledgerSearchQuery or ""
     local allGroups = VM.Ledger:GetAggregatedByMain(useHist)
 
+    -- Member payments still held by officers who left the guild: shown as what they owe
+    local legacyHeld = {}
+    for _, h in pairs((VM.Ledger:GetPaymentCustody())) do
+        if VM:IsLegacyMember(h.name) then
+            local key = VM:GetMainFor(h.name)
+            legacyHeld[key] = (legacyHeld[key] or 0) + h.held
+        end
+    end
+
     local primaryGroups = {}
     local legacyGroups = {}
     panel.visibleMainKeys = {}
@@ -4456,7 +4468,9 @@ function UI:RefreshLedger()
             header.donatedText:SetText("In: " .. VM:FormatMoney(grp.totalInValue))
             header.receivedText:SetText("Out: " .. VM:FormatMoney(grp.totalOutValue))
         elseif grp.isLegacy then
-            header.nameText:SetText(string.format("%s |cff808080[Legacy]|r %s", VM:ColorizeName(grp.mainName, "808080"), entryCountStr))
+            local held = legacyHeld[grp.mainName] or 0
+            local heldTag = (held > 0) and string.format("  |cffffaa00Holds member payments: %s|r", VM:FormatMoneyShort(held)) or ""
+            header.nameText:SetText(string.format("%s |cff808080[Legacy]|r %s%s", VM:ColorizeName(grp.mainName, "808080"), entryCountStr, heldTag))
             header.donatedText:SetText("|cff808080Donated: " .. VM:FormatMoney(grp.totalInValue) .. "|r")
             header.receivedText:SetText("|cff808080Received: " .. VM:FormatMoney(grp.totalOutValue) .. "|r")
         else

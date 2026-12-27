@@ -66,7 +66,8 @@ Decisions made with the user that still apply. Newest context first within each 
 * Vault snapshots: only complete scans made at the bank are shared, marked complete plus item entry count; clients refuse newer snapshots without both, never relay incomplete copies and request them again.
 
 ## Guild usage (context for texts and features)
-* **Trade is the only delivery way** until Blizzard re-enables CoD; members pay in the trade.
+* **CoD is blocked** until Blizzard re-enables it (user, 2026-12-27): requests are delivered by trade (paid in the trade) or by plain mail, and then the member puts the gold in the Guild Bank themselves. *Paid* uses that deposit; the officer does not hold it.
+* Officers who left the guild are not listed as holding payments in Requests; at most their open amount shows under Legacy Members in the Ledger (user, 2026-12-27).
 * Mats go to those who need them, **raid preparation first**: lower-level mats are open for levelling, max-level mats are meant for raid prep.
 * Donations need no announcement; the addon records them from the bank log.
 

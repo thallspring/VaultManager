@@ -12,7 +12,13 @@ All notable changes to **Vault Manager** will be documented in this file.
 - **Status** on each main character in the Roster (officers): mark a member *Legacy* or *Active* by hand when the guild list gets it wrong. The choice is shared with the whole guild, applies in Roster, Ledger and Ranking, is shown as *[Set by hand]* and stays until an officer picks *Automatic* again. Balances and officer rights do not change.
 
 ### Changed
+- **Paid** now recognises a member who put the gold in the Guild Bank themselves: their own deposit since the request is used as the payment, so it shows as *deposited* and no officer is listed as holding it. One deposit can pay for several requests; what is left over stays the member's donation. Without such a deposit the gold is recorded as held by the officer, as before.
+- Officers who left the guild are no longer listed under *Held by officers, not deposited* in Requests. If they really still hold member payments, the amount is shown on their name under Legacy Members in the Ledger.
 - Clean Out deposits the sale gold in whole gold, rounded like request prices (to the nearest gold, at least 1g). The Taken out window shows the amount that will be deposited.
+
+### Fixed
+- Requests marked *Paid* although the member had already deposited the gold themselves showed the officer as holding it, and the member was credited twice. Existing ones are corrected for the officer who clicked *Paid*, after login or the next bank visit.
+- When an officer left the guild, payments they had deposited long ago could show up again as held by another member with the same first name.
 
 ## [2.0.3] - 2026-12-23
 

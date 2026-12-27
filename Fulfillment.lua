@@ -673,10 +673,10 @@ function Fulfillment:RecordDeliveryPayments(payer, amount, method, reqs)
     local total = remaining
     local covered = {}
 
-    local function PayInto(req, due)
+    local function PayInto(req, due, note)
         local pay = math.min(due, remaining)
         if pay > 0 then
-            VM.Ledger:RecordPayment(payer, pay, holder, method, nil, req.id)
+            VM.Ledger:RecordPayment(payer, pay, holder, method, note, req.id)
             remaining = remaining - pay
         end
     end
@@ -694,7 +694,8 @@ function Fulfillment:RecordDeliveryPayments(payer, amount, method, reqs)
         for _, old in ipairs(self:GetOutstandingRequests(payer)) do
             if remaining <= 0 then break end
             if not covered[old.id] then
-                PayInto(old, self:GetOwedAmount(old))
+                -- The note tells this gold (really received) from a payment confirmed by hand
+                PayInto(old, self:GetOwedAmount(old), method == "MAIL" and "CoD payment" or "Trade payment")
             end
         end
     end
@@ -758,11 +759,8 @@ function Fulfillment:CompleteManually(reqID, paid)
     -- Only when this click completed it (a second click or a late sync must not record the payment twice)
     if live and live.status == "FULFILLED" and not wasFulfilled then
         if paid and due > 0 then
-            VM.Ledger:RecordPayment(live.requester, due, VM:GetPlayerName(), "MANUAL", nil, live.id)
-            -- Own request paid earlier straight into the Guild Bank: that deposit is the payment, not a donation
-            if VM:IsSameCharacter(live.requester, VM:GetPlayerName()) and VM.Ledger.BookOwnDepositAsTransfer then
-                VM.Ledger:BookOwnDepositAsTransfer(VM:GetPlayerName(), due, tonumber(live.createdAt) or 0)
-            end
+            -- Paid earlier straight into the Guild Bank: that deposit is the payment, not a donation
+            self:ReportConfirmedPayment(live, due, VM.Ledger:RecordConfirmedPayment(live, due))
         elseif due > 0 then
             VM:Print(string.format("|cffffaa00%s owes %s for this request (shown under Unpaid).|r", live.requester or "?", VM:FormatMoney(due)))
         end
@@ -955,14 +953,25 @@ function Fulfillment:RefundRequest(reqID)
     if VM.UI then VM.UI:RefreshAll() end
 end
 
--- Officer: the member paid the outstanding amount later (gold is now held by this officer)
+function Fulfillment:ReportConfirmedPayment(req, amount, depositor)
+    local member = VM:NormalizeName(req.requester)
+    if depositor then
+        VM:Print(string.format("Payment of %s from |cffffff00%s|r recorded: it is already in the Guild Bank (deposit by %s).",
+            VM:FormatMoney(amount), member, depositor))
+    else
+        VM:Print(string.format("Payment of %s from |cffffff00%s|r recorded as held by you. If they put it in the Guild Bank themselves, open the bank so their deposit is read.",
+            VM:FormatMoney(amount), member))
+    end
+end
+
+-- Officer: the member paid the outstanding amount later, to this officer or straight into the Guild Bank
 function Fulfillment:MarkDebtPaid(reqID)
     if not VM:IsOfficer() then return end
     local req = VM.db.requests[reqID]
     local owed = self:GetOwedAmount(req)
     if owed <= 0 then return end
-    VM.Ledger:RecordPayment(req.requester, owed, VM:GetPlayerName(), "MANUAL", "Late payment", req.id)
-    VM:Print(string.format("Recorded late payment of %s from |cffffff00%s|r.", VM:FormatMoney(owed), req.requester or "?"))
+    self:ReportConfirmedPayment(req, owed, VM.Ledger:RecordConfirmedPayment(req, owed, "Late payment"))
+    if VM.Notices and VM.Notices.RequestCheck then VM.Notices:RequestCheck() end
     if VM.UI then VM.UI:RefreshAll() end
 end
 

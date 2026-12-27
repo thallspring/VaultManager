@@ -20,6 +20,7 @@ All notable changes to **Vault Manager** will be documented in this file.
 
 ### Fixed
 - Requests marked *Paid* although the member had already deposited the gold themselves showed the officer as holding it, and the member was credited twice. Existing ones are corrected for the officer who clicked *Paid*, after login or the next bank visit.
+- Items put back into the Guild Bank could stay charged to the member when they had deposited the same item and amount before and that older line had already left the bank log. The return is now recorded and paired with the withdrawal.
 - When an officer left the guild, payments they had deposited long ago could show up again as held by another member with the same first name.
 
 ## [2.0.3] - 2026-12-23

@@ -1212,7 +1212,18 @@ function Scanner:ScanBank()
     return uniqueItemsCount
 end
 
+-- Entries read from the item log that are older than the oldest line of their tab's log: their own line is
+-- gone (the log keeps 25), so they must not count as a newer line of the same item, count and character
+local LOG_HOUR_SLACK = 7200
+local function HasLeftLog(tx, oldestInLog)
+    if tx.source ~= "BANK_LOG" and tx.source ~= "FFA_SCAN" then return false end
+    local oldest = oldestInLog[tonumber(tx.tab) or 0]
+    return oldest ~= nil and tx.timestamp < oldest
+end
+
 function Scanner:ScanLogs()
+    local WINDOW_72H = 259200 -- 72-hour rolling deduplication window
+    local oldestInLog = {}
     local numTabs = GB_API.GetNumTabs()
     local addedCount = 0
     local bankLogEntries = {}
@@ -1262,6 +1273,9 @@ function Scanner:ScanLogs()
 
                 if not minLogTs or computedTimestamp < minLogTs then minLogTs = computedTimestamp end
                 if not maxLogTs or computedTimestamp > maxLogTs then maxLogTs = computedTimestamp end
+                -- Whole hours are exact enough up to a month; older ages are counted in 30-day months
+                local slack = (hasTime and (tonumber(year) or 0) == 0 and (tonumber(month) or 0) == 0) and LOG_HOUR_SLACK or WINDOW_72H
+                oldestInLog[tab] = math.min(oldestInLog[tab] or math.huge, computedTimestamp - slack)
 
                 local txDir = isDeposit and "IN" or "OUT"
                 local itemKey = VM:NormalizeItemKey(itemID, cleanLink, extractedName)
@@ -1293,7 +1307,6 @@ function Scanner:ScanLogs()
         end
     end
 
-    local WINDOW_72H = 259200 -- 72-hour rolling deduplication window
     local existingCounts = {}
 
     if VM.db and VM.db.ledger then
@@ -1301,6 +1314,7 @@ function Scanner:ScanLogs()
             -- Tombstones of bank-log sourced entries still "consume" their log occurrence, so an
             -- officer-deleted entry is never re-imported from the 72h bank log window.
             local countable = exTx and exTx.timestamp and (not exTx.deleted or (AUTO_LOG_SOURCES[exTx.source or ""] and not exTx.dupOf))
+                and not HasLeftLog(exTx, oldestInLog)
             if countable then
                 local isGold = (exTx.itemID == 0 or exTx.itemLink == "GOLD" or exTx.source == "BANK_MONEY_LOG" or exTx.source == "MANUAL_GOLD" or (exTx.itemName and (exTx.itemName:find("Gold Deposit") or exTx.itemName:find("Gold Withdrawal"))))
                 if not isGold then

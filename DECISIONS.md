@@ -67,6 +67,7 @@ Decisions made with the user that still apply. Newest context first within each 
 
 ## Guild usage (context for texts and features)
 * **CoD is blocked** until Blizzard re-enables it (user, 2026-12-27): requests are delivered by trade (paid in the trade) or by plain mail, and then the member puts the gold in the Guild Bank themselves. *Paid* uses that deposit; the officer does not hold it.
+* A deposit of **exactly** the owed amount (one request or everything owed) settles the debt without a click; any other amount waits for *Paid* (user, 2026-12-27).
 * Officers who left the guild are not listed as holding payments in Requests; at most their open amount shows under Legacy Members in the Ledger (user, 2026-12-27).
 * Mats go to those who need them, **raid preparation first**: lower-level mats are open for levelling, max-level mats are meant for raid prep.
 * Donations need no announcement; the addon records them from the bank log.

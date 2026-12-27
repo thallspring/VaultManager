@@ -76,6 +76,41 @@ delivered("A", 380000, "MAIL"); deposit("D1", 380000, now - 5 * DAY); deposit("D
 settle(); F:MarkDebtPaid("A")
 check("deposit before the request or by someone else is not used", L:GetHeldCash(me) == 380000 and VM.db.ledger.D1.source == "BANK_MONEY_LOG" and VM.db.ledger.D2.source == "BANK_MONEY_LOG")
 
+-- 7) Settled without a click when the deposit has exactly the owed amount
+local function mine(id) VM.db.requests[id].fulfilledBy = me end
+local function owedOf(id) M.advance(1); return F:GetOwedAmount(VM.db.requests[id]) end
+reset()
+delivered("A", 380000, "MAIL"); delivered("B", 160000, "MAIL"); mine("A"); mine("B"); deposit("D1", 540000, now - DAY); settle()
+L:ReconcileHeldDeposits()
+check("one deposit for everything owed settles both", owedOf("A") == 0 and owedOf("B") == 0 and VM.db.ledger.D1.chargedTotalPrice == 540000
+    and VM.db.ledger.PAYD_A and VM.db.ledger.PAYD_B and L:GetHeldCash(me) == 0 and goldIn() == 540000)
+L:ReconcileHeldDeposits()
+check("not settled twice", goldIn() == 540000)
+reset()
+delivered("A", 380000, "MAIL"); delivered("B", 160000, "MAIL"); mine("A"); mine("B"); deposit("D1", 160000, now - DAY); settle()
+L:ReconcileHeldDeposits()
+check("exact deposit for one request settles that one", owedOf("A") == 380000 and owedOf("B") == 0)
+L:DeleteTransaction("PAYD_B"); settle()
+check("deleting the payment gives the deposit back as a donation", VM.db.ledger.D1.source == "BANK_MONEY_LOG" and L:GetTransactionValue(VM.db.ledger.D1) == 160000)
+L:ReconcileHeldDeposits()
+check("a deleted payment is not recorded again", owedOf("B") == 160000 and VM.db.ledger.PAYD_B.deleted == true)
+reset()
+delivered("A", 380000, "MAIL"); mine("A"); deposit("D1", 400000, now - DAY); settle()
+L:ReconcileHeldDeposits()
+check("another amount waits for Paid", owedOf("A") == 380000 and VM.db.ledger.D1.source == "BANK_MONEY_LOG")
+reset()
+delivered("A", 380000, "MAIL"); VM.db.requests.A.fulfilledBy = "Raidboss Lead"; deposit("D1", 380000, now - DAY); settle()
+L:ReconcileHeldDeposits()
+check("mail of another officer is left to them", owedOf("A") == 380000)
+VM.db.requests.A.completedMethod = "TRADE"; settle()
+L:ReconcileHeldDeposits()
+check("unpaid trade of another officer is settled", owedOf("A") == 0)
+reset()
+delivered("A", 380000, "MAIL"); mine("A"); deposit("D1", 380000, now - DAY); VM.db.pendingCod = { X = { reqIds = { "A" } } }; settle()
+L:ReconcileHeldDeposits()
+check("Cash on Delivery under way is not touched", owedOf("A") == 380000)
+VM.db.pendingCod = nil
+
 -- 5) "Mango" left the guild and another Mango is still in it: the old payments stay with the one who deposited
 reset()
 for i = #M.roster, 1, -1 do if M.roster[i][1]:find("^Mango") then table.remove(M.roster, i) end end

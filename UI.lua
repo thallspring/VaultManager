@@ -1097,7 +1097,7 @@ function UI:CreateRequestsHelpModal()
         "• |cffffaa00Awaiting CoD|r — Paid when the CoD money arrives in your mailbox; a returned mail puts the order back to PREPARED.\n" ..
         "• |cffffd700Return to bank|r — Puts the items/gold back in the Guild Bank; request goes back to APPROVED.\n" ..
         "• |cffff5555Cancel|r — Cancels the request (items you keep are charged to you).\n" ..
-        "• |cff44dd77Paid|r / |cffff5555Write Off|r — Settle an unpaid delivery. Gold the member put in the Guild Bank themselves is found and used for Paid. Write-offs are charged to GUILD and shown on the member.\n" ..
+        "• |cff44dd77Paid|r / |cffff5555Write Off|r — Settle an unpaid delivery. A deposit the member makes in the Guild Bank with exactly the owed amount settles it by itself; for another amount click Paid. Write-offs are charged to GUILD and shown on the member.\n" ..
         "• |cffff5555Write Off|r (prepared) — If the officer holding an order left the guild."
     )
 end

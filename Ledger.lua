@@ -477,7 +477,8 @@ end
 
 -- Member payment received by an officer (Mail CoD / Trade / manual) credited to the payer at delivery.
 -- tx.officer is the holder of the gold; their later Guild Bank deposit is booked as TRANSFER.
-function Ledger:RecordPayment(payerName, copperAmount, holderName, method, note, fulfillmentId)
+-- txID: optional fixed id, so several officers recording the same payment create one entry
+function Ledger:RecordPayment(payerName, copperAmount, holderName, method, note, fulfillmentId, txID)
     local amount = math.floor(tonumber(copperAmount) or 0)
     if amount <= 0 then return nil end
     local payer = VM:NormalizeName(payerName)
@@ -485,7 +486,7 @@ function Ledger:RecordPayment(payerName, copperAmount, holderName, method, note,
     local now = time()
     local methodLabel = (method == "MAIL" and "CoD payment") or (method == "TRADE" and "Trade payment") or "Payment"
     local tx = {
-        id = GenerateTxID("PAY"),
+        id = txID or GenerateTxID("PAY"),
         type = "IN",
         player = payer,
         rawSender = payer,
@@ -883,6 +884,39 @@ function Ledger:UseDirectDeposits(deposits, amount)
     self:InvalidateRequestIndex()
 end
 
+-- A removed payment (deleted, Guild pays) that came from the member's own deposit: that gold is their
+-- donation again, otherwise it would count for nobody
+function Ledger:ReleaseDirectDeposit(payment)
+    if payment.source ~= "PAYMENT" or not payment.officer
+        or VM:GetMainFor(VM:CanonicalActor(payment.officer)) ~= VM:GetMainFor(VM:CanonicalActor(payment.player)) then return end
+    local left = (tonumber(payment.unitPriceAtTime) or 0) * (tonumber(payment.count) or 1)
+    local list = {}
+    for _, tx in pairs(VM.db.ledger) do
+        if tx.source == "TRANSFER" and not tx.deleted and not tx.voided and (tx.note or ""):find("^Payment for requests")
+            and VM:CanonicalActor(tx.rawSender or tx.player) == VM:CanonicalActor(payment.officer) then
+            list[#list + 1] = tx
+        end
+    end
+    -- The deposit of this amount first, then the newest
+    table.sort(list, function(a, b)
+        local ea, eb = tonumber(a.chargedTotalPrice) == left, tonumber(b.chargedTotalPrice) == left
+        if ea ~= eb then return ea end
+        if (a.timestamp or 0) ~= (b.timestamp or 0) then return (a.timestamp or 0) > (b.timestamp or 0) end
+        return tostring(a.id) < tostring(b.id)
+    end)
+    for _, tx in ipairs(list) do
+        if left <= 0 then break end
+        local used = tonumber(tx.chargedTotalPrice) or 0
+        local part = math.min(left, used)
+        left, used = left - part, used - part
+        tx.chargedTotalPrice = used
+        tx.source = (used > 0) and "TRANSFER" or "BANK_MONEY_LOG"
+        tx.note = (used > 0) and string.format("Payment for requests (%s)", VM:FormatMoneyPlain(used)) or ""
+        tx.updatedAt = math.max(time(), (tx.updatedAt or 0) + 1)
+        VM.Comms:BroadcastTransaction(tx)
+    end
+end
+
 -- Payment confirmed by an officer (Paid). Returns the depositor's name when the member's own deposit
 -- paid it, or nil when the officer holds the gold.
 function Ledger:RecordConfirmedPayment(req, amount, note)
@@ -992,7 +1026,80 @@ function Ledger:ReconcileHeldDeposits()
         VM:LogDebug(string.format("ReconcileHeldDeposits: %d deposit(s) booked as transfer", changed))
         if self.InvalidateRequestIndex then self:InvalidateRequestIndex() end
     end
+    self:SettleDebtsFromDeposits()
     return changed
+end
+
+-- A member put the gold for a delivered request in the Guild Bank themselves: settled without a click when
+-- one deposit since the request has exactly the owed amount (of one request, or of everything they owe).
+-- Any other amount could be a donation and waits for Paid. The payment id is fixed per request: officers
+-- scanning at the same time create one entry, and a payment an officer deleted is not recorded again.
+local SETTLE_DELAY = 600 -- other officers' deliveries: their trade payment may still be on its way
+function Ledger:SettleDebtsFromDeposits()
+    if not VM:IsOfficer() or not VM.db or not VM.db.requests or not VM.Fulfillment then return 0 end
+    self:InvalidateRequestIndex()
+    local myMain, now = VM:GetMainFor(VM:CanonicalActor(VM:GetPlayerName())), time()
+    local members = {}
+    for id, req in pairs(VM.db.requests) do
+        local owed = (req.status == "FULFILLED") and VM.Fulfillment:GetOwedAmount(req) or 0
+        if owed > 0 and not VM.db.ledger["PAYD_" .. id] then
+            local mine = VM:GetMainFor(VM:CanonicalActor(req.fulfilledBy or "")) == myMain
+            local ok
+            if req.completedMethod == "MAIL" then
+                -- Only the sender knows whether the mail was Cash on Delivery
+                ok = mine and not (VM.Delivery and VM.Delivery:IsCodTracked(id))
+            else
+                ok = mine or now - (tonumber(req.completedAt) or 0) >= SETTLE_DELAY
+            end
+            if ok then
+                local main = VM:GetMainFor(VM:CanonicalActor(req.requester))
+                local m = members[main] or { total = 0, list = {} }
+                members[main] = m
+                m.total = m.total + owed
+                m.list[#m.list + 1] = { req = req, owed = owed, since = tonumber(req.createdAt) or now }
+            end
+        end
+    end
+
+    local settled = 0
+    local function Settle(e, deposit, who)
+        self:UseDirectDeposits({ deposit }, e.owed)
+        self:RecordPayment(e.req.requester, e.owed, who, "BANK", "Own deposit", e.req.id, "PAYD_" .. e.req.id)
+        VM:Print(string.format("%s paid %s for %s: found their deposit in the Guild Bank.", VM:NormalizeName(e.req.requester),
+            VM:FormatMoney(e.owed), e.req.itemLink or e.req.itemName or "a request"))
+        settled = settled + 1
+    end
+    local function Exact(payer, amount, since)
+        local deposits, who = self:FindDirectDeposits(payer, amount, since, function(_, unused) return unused == amount end)
+        return deposits and deposits[1], who
+    end
+    for _, m in pairs(members) do
+        table.sort(m.list, function(a, b)
+            if a.since ~= b.since then return a.since < b.since end
+            return tostring(a.req.id) < tostring(b.req.id)
+        end)
+        -- An officer's deposits belong to the member payments they hold first
+        if self:GetHeldCash(m.list[1].req.requester) <= 0 then
+            -- One deposit for everything: made after the newest of these requests
+            local newest = m.list[#m.list].since
+            local all, who = Exact(m.list[1].req.requester, m.total, newest)
+            for _, e in ipairs(m.list) do
+                if all then
+                    all.unused = UnusedDeposit(all.tx)
+                    Settle(e, all, who)
+                else
+                    local one, oneWho = Exact(e.req.requester, e.owed, e.since)
+                    if one then Settle(e, one, oneWho) end
+                end
+            end
+        end
+    end
+    if settled > 0 then
+        self:InvalidateRequestIndex()
+        if VM.Notices and VM.Notices.RequestCheck then VM.Notices:RequestCheck() end
+        if VM.UI then VM.UI:RefreshAll() end
+    end
+    return settled
 end
 
 -- Refund: the member gave the item back and got their gold back. Booked as gold OUT on the member
@@ -1266,6 +1373,7 @@ function Ledger:TombstoneTransaction(tx, note)
     if not tx or tx.deleted or tx.isDerived or tx.type == "SUMMARY" then return end
     local now = time()
     if tx.pairId then self:ClearPair(tx, now) end
+    self:ReleaseDirectDeposit(tx)
     tx.deleted = true
     tx.updatedAt = now
     if note and note ~= "" then tx.note = note end
@@ -1286,6 +1394,7 @@ function Ledger:DeleteTransaction(txID)
     if tx.pairId then
         self:ClearPair(tx, now)
     end
+    self:ReleaseDirectDeposit(tx)
     tx.deleted = true
     tx.updatedAt = now
     VM.Comms:BroadcastTransaction(tx)

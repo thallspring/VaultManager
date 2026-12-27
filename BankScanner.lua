@@ -1566,7 +1566,7 @@ function Scanner:ScanMoneyLogs()
     if VM.db and VM.db.ledger then
         for _, exTx in pairs(VM.db.ledger) do
             local countable = exTx and exTx.timestamp and exTx.source ~= "TAB_PURCHASE"
-                and not PAYMENT_SOURCES[exTx.source or ""]
+                and not PAYMENT_SOURCES[exTx.source or ""] and not VM.Ledger:IsHeldSettlement(exTx)
                 and (not exTx.deleted or (AUTO_LOG_SOURCES[exTx.source or ""] and not exTx.dupOf))
             if countable then
                 local isGold = (exTx.itemID == 0 or exTx.itemLink == "GOLD" or exTx.source == "BANK_MONEY_LOG" or exTx.source == "MANUAL_GOLD" or exTx.source == "GOLD_REQUEST" or exTx.source == "WRITE_OFF" or (exTx.itemName and (exTx.itemName:find("Gold Deposit") or exTx.itemName:find("Gold Withdrawal"))))

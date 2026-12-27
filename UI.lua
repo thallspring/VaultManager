@@ -293,6 +293,19 @@ if StaticPopupDialogs then
         hideOnEscape = true,
         preferredIndex = 3,
     }
+    StaticPopupDialogs["VAULTMANAGER_HELD_DEPOSITED"] = {
+        text = "Is this gold in the Guild Bank?\n\n%s\n\n%s",
+        button1 = "Deposited",
+        button2 = "Cancel",
+        OnAccept = function(self, data)
+            local d = data or self.data
+            if d and d.holder and VM.Ledger then VM.Ledger:SettleHeldPayments(d.holder) end
+        end,
+        timeout = 0,
+        whileDead = true,
+        hideOnEscape = true,
+        preferredIndex = 3,
+    }
     StaticPopupDialogs["VAULTMANAGER_WRITEOFF_DEBT"] = {
         text = "Write off unpaid amount?\n\n%s\n\nThe loss is charged to GUILD as a guild expense and stays visible as unpaid on %s in the Ledger.",
         button1 = "Write Off",
@@ -1087,7 +1100,7 @@ function UI:CreateRequestsHelpModal()
         "• |cffff5555UNPAID|r — Delivered by trade but not (fully) paid.\n" ..
         "• |cff999999HISTORY|r — Fulfilled, rejected, cancelled, or written off (pruned after 30 days).\n" ..
         "• |cffffd700Refund|r — The member put a delivered item back in the Guild Bank: the sale is cancelled (nets to 0g) and the paid amount is booked as refunded. Hand the gold back yourself.\n" ..
-        "• |cffffaa00Paid — held by <officer>|r — The member paid; the officer who received the gold has not deposited it yet. Officers see the total per officer at the top (red after 3 days) and are offered a deposit when they open the Guild Bank.\n" ..
+        "• |cffffaa00Paid — held by <officer>|r — The member paid; the officer who received the gold has not deposited it yet. Officers see the total per officer at the top (red after 3 days), can mark gold that is already in the bank as |cff44dd77Deposited|r there, and are offered a deposit when they open the Guild Bank.\n" ..
         "|cff26a6f2Everyone|r — request items in the Vault tab or gold with + Request Gold; cancel your own pending/approved requests; one request holds at most 6 stacks. You get a message when your request is approved, ready or sent.\n\n" ..
         "|cffffaa00Officers|r — each request shows only its next step plus Cancel/Reject; less common actions are under |cff26a6f2...|r (hover an action for what it does)\n" ..
         "• |cff26a6f2Approve + Withdraw|r / |cff26a6f2Withdraw All|r — At the open Guild Bank: approve and take out in one click, or take out every approved request in a row.\n" ..
@@ -3538,10 +3551,41 @@ function UI:RefreshRequests()
                 ApplyModernBackdrop(hdr, THEME.headerBg, THEME.border)
                 hdr.text = hdr:CreateFontString(nil, "OVERLAY", "GameFontNormal")
                 hdr.text:SetPoint("LEFT", 8, 0)
-                hdr.text:SetPoint("RIGHT", -8, 0)
+                hdr.text:SetPoint("RIGHT", -92, 0)
                 hdr.text:SetJustifyH("LEFT")
                 hdr.text:SetWordWrap(false)
                 hdr:EnableMouse(true)
+                hdr.doneBtn = CreateModernButton(hdr, 80, 20, "Deposited", THEME.green)
+                hdr.doneBtn:SetPoint("RIGHT", -3, 0)
+                hdr.doneBtn:HookScript("OnEnter", function(selfBtn)
+                    GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
+                    GameTooltip:SetText("The gold is already in the Guild Bank, but an officer is still listed as holding it: mark it as deposited. Any officer can do this.", 1, 1, 1, 1, true)
+                    GameTooltip:Show()
+                end)
+                hdr.doneBtn:HookScript("OnLeave", function() GameTooltip:Hide() end)
+                hdr.doneBtn:SetScript("OnClick", function(selfBtn)
+                    local function Ask(holder)
+                        local info = VM.Ledger:GetHeldSettlement(holder)
+                        if not info or not StaticPopup_Show then return end
+                        local how = "No free deposit was found in the Ledger. Only the held line goes away; no balance changes."
+                        if info.deposits then
+                            local days = {}
+                            for i, d in ipairs(info.deposits) do
+                                if i > 4 then days[#days + 1] = "..." break end
+                                days[#days + 1] = string.format("%s on %s", VM:FormatMoneyPlain((d.tx.unitPriceAtTime or 0) * (d.tx.count or 1)), date("%d/%m", d.tx.timestamp or 0))
+                            end
+                            how = string.format("Found deposit by %s: %s. It is booked as these payments instead of a donation.", info.depositor, table.concat(days, ", "))
+                        end
+                        StaticPopup_Show("VAULTMANAGER_HELD_DEPOSITED", string.format("%s: %s", holder, VM:FormatMoneyPlain(info.held)), how, { holder = holder })
+                    end
+                    local holders = hdr.list or {}
+                    if #holders == 1 then Ask(holders[1].name) return end
+                    local opts = {}
+                    for _, h in ipairs(holders) do
+                        opts[#opts + 1] = { key = h.name, label = string.format("%s  %s", h.name, VM:FormatMoneyShort(h.held)) }
+                    end
+                    if #opts > 0 then UI:OpenChoiceMenu(selfBtn, opts, nil, Ask, 200) end
+                end)
                 hdr:SetScript("OnEnter", function(selfHdr)
                     GameTooltip:SetOwner(selfHdr, "ANCHOR_BOTTOM")
                     GameTooltip:AddLine("Member payments held by officers")

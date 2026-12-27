@@ -1656,7 +1656,7 @@ function Comms:OnMessageReceived(msg, sender)
         local existing = VM.db.ledger[tx.id]
 
         -- Deduplicate automatic bank-log transactions across clients that generated different IDs
-        if not existing and not PROTECTED_TX_SOURCES[source or ""] then
+        if not existing and not PROTECTED_TX_SOURCES[source or ""] and not VM.Ledger:IsHeldSettlement(tx) then
             local txAction = VM:NormalizeAction(tx.type)
             local txActor = VM:CanonicalActor(tx.rawSender or tx.player)
             local WINDOW_48H = 172800
@@ -1665,7 +1665,7 @@ function Comms:OnMessageReceived(msg, sender)
                 local txCopper = (tx.unitPriceAtTime or 0) * (tx.count or 1)
                 -- Tombstones are valid matches too: a peer's re-import of a deleted bank-log line maps onto it
                 for _, exTx in pairs(VM.db.ledger) do
-                    if not exTx.dupOf and not PROTECTED_TX_SOURCES[exTx.source or ""] then
+                    if not exTx.dupOf and not VM.Ledger:IsHeldSettlement(exTx) and not PROTECTED_TX_SOURCES[exTx.source or ""] then
                         local exIsGold = (exTx.itemID == 0 or exTx.itemLink == "GOLD" or exTx.source == "BANK_MONEY_LOG" or (exTx.itemName and (exTx.itemName:find("Gold Deposit") or exTx.itemName:find("Gold Withdrawal"))))
                         if exIsGold then
                             local exAction = VM:NormalizeAction(exTx.type)

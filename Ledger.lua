@@ -371,7 +371,8 @@ function Ledger:MergeUnattributedDuplicates()
     local LOG = { BANK_LOG = true, FFA_SCAN = true, BANK_MONEY_LOG = true }
     local unnamed, named = {}, {}
     for _, tx in pairs(VM.db.ledger) do
-        if not tx.deleted and not tx.voided and (LOG[tx.source or ""] or tx.source == "TRANSFER") and tx.timestamp then
+        if not tx.deleted and not tx.voided and (LOG[tx.source or ""] or tx.source == "TRANSFER") and tx.timestamp
+            and not self:IsHeldSettlement(tx) then
             local actor = VM:CanonicalActor(tx.rawSender or tx.player)
             if actor == "UNATTRIBUTED" then
                 if LOG[tx.source or ""] then unnamed[#unnamed + 1] = tx end
@@ -791,8 +792,9 @@ function Ledger:GetPaymentCustody()
         local open = amount - covered
         if open > 0 then
             local h = holders[who]
-            if not h then h = { name = who, held = 0, oldestAt = tx.timestamp or 0 }; holders[who] = h end
+            if not h then h = { name = who, held = 0, oldestAt = tx.timestamp or 0, open = {} }; holders[who] = h end
             h.held = h.held + open
+            h.open[#h.open + 1] = { tx = tx, part = open < amount }
         end
         if tx.fulfillmentId then
             local r = byRequest[tx.fulfillmentId]
@@ -813,6 +815,58 @@ function Ledger:GetPaymentCustody()
 end
 
 --------------------------------------------------------------------------------
+-- "Deposited" in Requests: an officer confirms that gold another officer is listed with is in the Guild Bank
+--------------------------------------------------------------------------------
+-- Entry that only says "deposited": worth 0g, not a line of the bank log (never matched with one)
+function Ledger:IsHeldSettlement(tx)
+    return tostring(tx and tx.id or ""):find("^GOLD_SETTLED") ~= nil
+end
+
+-- What the officer still holds and the deposits that explain it: made by a character of the same main or
+-- with the same first name (names of trades have only the first word, so the wrong one can be listed)
+function Ledger:GetHeldSettlement(holderName)
+    local h = (self:GetPaymentCustody())[holderName]
+    if not h then return nil end
+    local main, first = VM:GetMainFor(holderName), holderName:lower():match("^%S+")
+    local info = { holder = holderName, held = h.held, open = h.open }
+    for _, o in ipairs(h.open) do
+        if o.part then return info end
+    end
+    info.deposits, info.depositor = self:FindDirectDeposits(holderName, h.held, h.oldestAt, nil, function(name)
+        return VM:GetMainFor(name) == main or name:lower():match("^%S+") == first
+    end)
+    return info
+end
+
+function Ledger:SettleHeldPayments(holderName)
+    if not VM:IsOfficer() then return end
+    local info = self:GetHeldSettlement(holderName)
+    if not info or info.held <= 0 then return end
+    local now = time()
+    for _, o in ipairs(info.open) do
+        VM:LogDebug(string.format("Held payment %s settled: officer '%s', listed as %s, deposit by %s", tostring(o.tx.id),
+            tostring(o.tx.officer), holderName, tostring(info.depositor)))
+    end
+    if info.deposits then
+        -- The gold is in the Ledger as a donation: that deposit becomes the transfer of these payments
+        self:UseDirectDeposits(info.deposits, info.held, "Transfer of member payments")
+        for _, o in ipairs(info.open) do
+            o.tx.officer = info.depositor
+            o.tx.updatedAt = math.max(now, (o.tx.updatedAt or 0) + 1)
+            VM.Comms:BroadcastTransaction(o.tx)
+        end
+    else
+        -- No free deposit found: only settles who holds the gold, no balance changes
+        self:RecordTransferDeposit(holderName, info.held, info.held, nil, GenerateTxID("GOLD_SETTLED"),
+            "Marked as deposited by " .. VM:NormalizeName(VM:GetPlayerName()))
+    end
+    self:InvalidateRequestIndex()
+    VM:Print(string.format("%s of member payments listed with |cffffff00%s|r marked as deposited.", VM:FormatMoney(info.held), holderName))
+    if VM.Notices and VM.Notices.RequestCheck then VM.Notices:RequestCheck() end
+    if VM.UI then VM.UI:RefreshAll() end
+end
+
+--------------------------------------------------------------------------------
 -- Members who paid straight into the Guild Bank (no CoD, no trade): their own deposit is the payment.
 -- The payment is held by the member who deposited (tx.officer = depositor) and their deposit becomes the
 -- transfer of it, so no officer holds the gold and it is not counted twice. What is left of a larger
@@ -828,7 +882,8 @@ end
 
 -- Deposits of one character of the member that cover the amount, or nil.
 -- accept(tx, unused): optional extra condition per deposit
-function Ledger:FindDirectDeposits(payer, amount, since, accept)
+-- isPayer(name): optional, replaces "same main as the payer"
+function Ledger:FindDirectDeposits(payer, amount, since, accept, isPayer)
     if not VM.db or not VM.db.ledger or amount <= 0 then return nil end
     local main = VM:GetMainFor(VM:CanonicalActor(payer))
     local byActor = {}
@@ -837,7 +892,7 @@ function Ledger:FindDirectDeposits(payer, amount, since, accept)
             and not tx.deleted and not tx.voided and not tx.dupOf
             and (tonumber(tx.timestamp) or 0) >= since - DEPOSIT_TIME_SLACK
             and VM:NormalizeName(tx.player) ~= "GUILD"
-            and VM:GetMainFor(VM:CanonicalActor(tx.player)) == main then
+            and ((isPayer and isPayer(VM:CanonicalActor(tx.player))) or (not isPayer and VM:GetMainFor(VM:CanonicalActor(tx.player)) == main)) then
             local unused = UnusedDeposit(tx)
             if unused > 0 and (not accept or accept(tx, unused)) then
                 local who = VM:CanonicalActor(tx.rawSender or tx.player)
@@ -867,7 +922,7 @@ function Ledger:FindDirectDeposits(payer, amount, since, accept)
     return several.list, several.who
 end
 
-function Ledger:UseDirectDeposits(deposits, amount)
+function Ledger:UseDirectDeposits(deposits, amount, label)
     local left = amount
     for _, d in ipairs(deposits) do
         if left <= 0 then break end
@@ -876,7 +931,7 @@ function Ledger:UseDirectDeposits(deposits, amount)
         tx.source = "TRANSFER"
         tx.chargedUnitPrice = 0
         tx.chargedTotalPrice = used + part
-        tx.note = string.format("Payment for requests (%s)", VM:FormatMoneyPlain(used + part))
+        tx.note = string.format("%s (%s)", label or "Payment for requests", VM:FormatMoneyPlain(used + part))
         tx.updatedAt = math.max(time(), (tx.updatedAt or 0) + 1)
         VM.Comms:BroadcastTransaction(tx)
         left = left - part
@@ -1174,14 +1229,14 @@ end
 
 -- Officer deposit of collected member payments: full log amount kept for deduplication,
 -- chargedTotalPrice = transferred part (valued 0). Any remainder counts as the officer's donation.
-function Ledger:RecordTransferDeposit(officerName, depositCopper, transferCopper, customTimestamp)
+function Ledger:RecordTransferDeposit(officerName, depositCopper, transferCopper, customTimestamp, txID, note)
     local deposit = math.floor(tonumber(depositCopper) or 0)
     local transfer = math.min(deposit, math.floor(tonumber(transferCopper) or 0))
     if deposit <= 0 or transfer <= 0 then return nil end
     local now = time()
     local actor = VM:NormalizeName(officerName)
     local tx = {
-        id = GenerateTxID("GOLD_TRF"),
+        id = txID or GenerateTxID("GOLD_TRF"),
         type = "IN",
         player = actor,
         rawSender = actor,
@@ -1193,7 +1248,7 @@ function Ledger:RecordTransferDeposit(officerName, depositCopper, transferCopper
         unitPriceAtTime = deposit,
         chargedUnitPrice = 0,
         chargedTotalPrice = transfer,
-        note = string.format("Transfer of member payments (%s)", VM:FormatMoneyPlain(transfer)),
+        note = note or string.format("Transfer of member payments (%s)", VM:FormatMoneyPlain(transfer)),
         timestamp = customTimestamp or now,
         updatedAt = now,
         officer = VM:GetPlayerName(),

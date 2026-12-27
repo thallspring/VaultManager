@@ -148,4 +148,43 @@ VM.UI:SelectTab(3); M.advance(1)
 local lh = _G["VaultManagerMainFrame"].panels[3].scroll.legacyHeader
 if not shownText("Holds member payments") then lh:GetScript("OnClick")(lh); M.advance(1) end
 check("held gold shown under Legacy in the Ledger", shownText("Holds member payments"))
+
+-- 8) Deposited: an officer settles gold another officer is listed with
+local function heldBy(n) local h = (L:GetPaymentCustody())[n]; return h and h.held or 0 end
+reset()
+payment("P1", nil, 50000); payment("P2", nil, 50000)
+VM.db.ledger.P1.officer, VM.db.ledger.P2.officer = "Mango Plague", "Mango Plague"
+deposit("M1", 50000, now + DAY, "Mango Tidecaller"); deposit("M2", 50000, now + 5 * DAY, "Mango Tidecaller")
+local info = L:GetHeldSettlement("Mango Plague")
+check("deposits of the same first name found", info.held == 100000 and info.depositor == "Mango Tidecaller" and #info.deposits == 2)
+VM.UI:SelectTab(2); VM.UI:RefreshRequests()
+local btn = _G["VaultManagerMainFrame"].panels[2].scroll.heldHeader.doneBtn
+local asked
+local realShow = StaticPopup_Show
+StaticPopup_Show = function(which, a, b, data) asked = { which = which, a = a, b = b, data = data } end
+btn:GetScript("OnClick")(btn)
+StaticPopup_Show = realShow
+check("button asks and names the deposit", asked and asked.which == "VAULTMANAGER_HELD_DEPOSITED" and asked.b:find("Mango Tidecaller", 1, true) ~= nil)
+StaticPopupDialogs[asked.which].OnAccept({}, asked.data)
+check("settled with these deposits, counted once", next((L:GetPaymentCustody())) == nil and goldIn() == 100000)
+reset()
+payment("P1", nil, 100000); VM.db.ledger.P1.officer = "Mango Plague"
+M.sent = {}
+L:SettleHeldPayments("Mango Plague")
+local set
+for _, tx in pairs(VM.db.ledger) do if L:IsHeldSettlement(tx) then set = tx end end
+check("without a deposit: settled, balances unchanged", heldBy("Mango Plague") == 0 and set and L:GetTransactionValue(set) == 0 and goldIn() == 100000)
+M.advance(10)
+local wire
+for _, m in ipairs(M.sent) do
+    local msg = tostring(type(m) == "table" and (m.msg or m[2] or m.text) or m)
+    if msg:find("^TX|GOLD_SETTLED") then wire = msg end
+end
+-- Another client that also has a real 10g deposit by that member: both entries stay
+VM.db.ledger[set.id] = nil
+deposit("R1", 100000, now, "Mango Plague")
+M.fire("CHAT_MSG_ADDON", "VMGR_V1", wire, "GUILD", "Raidboss Lead"); M.advance(1)
+check("synced as its own entry", wire and #wire <= 255 and VM.db.ledger[set.id] ~= nil and VM.db.ledger.R1.source == "BANK_MONEY_LOG" and heldBy("Mango Plague") == 0)
+L:DeleteTransaction(set.id)
+check("deleting the entry undoes it", heldBy("Mango Plague") == 100000)
 M.dumpErrors("final")

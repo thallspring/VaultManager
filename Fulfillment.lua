@@ -305,9 +305,12 @@ local function CaptureTradeSnapshot()
     }
 end
 
+-- Finished requests stay in the history for a year (each client keeps what it has seen; only the last
+-- 30 days are sent to others)
+local HISTORY_KEEP = 365 * 86400
 function Fulfillment:PruneOldRequests()
     if not VM.db or not VM.db.requests then return 0 end
-    local cutoff = time() - (30 * 86400)
+    local cutoff = time() - HISTORY_KEEP
     local removed = 0
     for id, req in pairs(VM.db.requests) do
         if req and (req.status == "FULFILLED" or req.status == "REJECTED" or req.status == "WRITTEN_OFF") then

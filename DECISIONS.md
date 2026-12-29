@@ -68,7 +68,8 @@ Decisions made with the user that still apply. Newest context first within each 
 ## Guild usage (context for texts and features)
 * **CoD is blocked** until Blizzard re-enables it (user, 2026-12-27): requests are delivered by trade (paid in the trade) or by plain mail, and then the member puts the gold in the Guild Bank themselves. *Paid* uses that deposit; the officer does not hold it.
 * **CoD is opt-in** (user, 2026-12-29): off by default per officer; no amount may ever be left in the mail window unless CoD is really selected. The mail text itself must say how much the member owes (user, 2026-12-29).
-* **Ledger and Ranking can be turned off for the whole guild** (user, 2026-12-29): one guild-wide setting, default on. Only hidden, still recorded and synced, because debt, refunds and Guild Needs read the Ledger. Officers keep a debt overview and the full log.
+* **Ledger and Ranking can be turned off for the whole guild** (user, 2026-12-29): one guild-wide setting. **Off by default for new users**, must be turned on actively; guilds that already use Vault Manager keep both until an admin turns them off (Claude's reading of "new users"). Only hidden, still recorded and synced, because debt, refunds and Guild Needs read the Ledger. Officers keep a debt overview and the full log.
+* **Request history is kept** (user, 2026-12-29) and can be viewed by month (this month open, earlier folded) or by member (folded until clicked), also when Ledger and Ranking are off. Kept for one year (chosen by Claude, not confirmed).
 * A deposit of **exactly** the owed amount (one request or everything owed) settles the debt without a click; any other amount waits for *Paid* (user, 2026-12-27).
 * Any officer can mark gold held by another officer as **Deposited** in Requests (user, 2026-12-27).
 * Officers who left the guild are not listed as holding payments in Requests; at most their open amount shows under Legacy Members in the Ledger (user, 2026-12-27).

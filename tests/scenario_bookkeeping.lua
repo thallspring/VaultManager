@@ -25,8 +25,21 @@ local function nav()
 end
 local FULL = "Vault,Requests,Guild Needs,Ledger,Ranking,Roster,Settings"
 
--- Default: nothing changes
-check("default is full bookkeeping", BK:GetMode() == "FULL" and nav() == FULL)
+-- New install: off. A guild that already has data keeps both tabs.
+check("new users start without Ledger and Ranking", BK:GetMode() == "REQUESTS" and nav() == "Vault,Requests,Guild Needs,Debts,Roster,Settings")
+M.sent = {}
+recv("HELLO|9|1|0|0|0|0|0|2.0.4||0|0|0|0|0", "Kaiju Noy"); M.advance(12)
+check("the default is not announced", sentWith("BOOKS|") == nil)
+local old = VM.InitGuildSubTables({ ledger = { x = {} } })
+check("existing guild data keeps full bookkeeping", old.bookkeeping.mode == "FULL" and old.bookkeeping.at == 1)
+local again = VM.InitGuildSubTables({ bookkeeping = { mode = "REQUESTS", at = 0, by = "" }, ledger = { x = {} } })
+check("a new user stays off after the first data arrived", again.bookkeeping.mode == "REQUESTS")
+local fresh = VM.InitGuildSubTables({})
+VM:MergeGuildData(fresh, { ledger = { x = {} } })
+check("merging an older copy of the guild keeps it on", fresh.bookkeeping.mode == "FULL")
+M.prints = {}
+recv("BOOKS|r|FULL|1|", "Raidboss Lead"); M.advance(3)
+check("a new member of an existing guild gets both tabs, without a notice", nav() == FULL and not table.concat(M.prints, "\n"):find("turned on", 1, true))
 
 -- A member who owes for a delivered request
 VM.db.requests.A = { id = "A", requester = NAME, itemID = 14047, itemName = "Runecloth", itemLink = M.items[14047].link,
@@ -46,7 +59,7 @@ admin = true
 M.sent = {}
 set.booksDropdown:GetScript("OnClick")(set.booksDropdown)
 local menu = _G["VaultManagerChoiceMenu"]
-menu.buttons[2]:GetScript("OnClick")(menu.buttons[2]); M.advance(3)
+menu.buttons[1]:GetScript("OnClick")(menu.buttons[1]); M.advance(3)
 check("sent to the guild", sentWith("BOOKS|p|REQUESTS|") ~= nil)
 check("officer: Debts instead of Ledger and Ranking", nav() == "Vault,Requests,Guild Needs,Debts,Roster,Settings")
 UI:RefreshSettings()

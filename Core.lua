@@ -9,7 +9,7 @@ _G.VaultManager = VM
 VM.PREFIX = "VMGR_V1"
 VM.VERSION = 9
 -- Development build marker: set to e.g. "1.6.0-dev.1 (date)" while testing, nil for releases
-VM.BUILD = "2.0.4-dev.12 (2026-12-29)"
+VM.BUILD = "2.0.4-dev.13 (2026-12-29)"
 VM.OFFICER_MAX_RANK_INDEX = 1
 -- Admin ranks (by index, never by name): 0 = Guild Master, 1 = the guild's built-in officer rank.
 -- Only admin ranks may change Vault Manager configuration (officer ranks, tab rules, guild reset).
@@ -182,8 +182,20 @@ function VM:IsNewerVersion(remoteVer, localVer)
     return self:CompareVersions(remoteVer, localVer) > 0
 end
 
+-- Ledger and Ranking are off until an admin turns them on. A guild that already used Vault Manager
+-- keeps them: marked with time 1, so new members get it from an admin and any real choice wins.
+local function InitBookkeeping(db)
+    if type(db.bookkeeping) ~= "table" then
+        local used = next(db.ledger or {}) or next(db.requests or {}) or next(db.tabRules or {})
+            or (db.inventory and (tonumber(db.inventory.lastScan) or 0) > 0)
+        db.bookkeeping = { mode = used and "FULL" or "REQUESTS", at = used and 1 or 0, by = "" }
+    end
+    return db.bookkeeping
+end
+
 local function InitGuildSubTables(db)
     if not db then return end
+    InitBookkeeping(db)
     db.uiPrefs = db.uiPrefs or {}
     for k, v in pairs(DEFAULT_UI_PREFS) do
         if db.uiPrefs[k] == nil then
@@ -1126,7 +1138,7 @@ end
 -- Bookkeeping (2.0.4): guild-wide choice between full bookkeeping (Ledger and Ranking for everyone)
 -- and "requests and debt only" (both hidden, officers get a Debts tab). Only the view changes: the
 -- Ledger is still recorded and synced, because debt, refunds and Guild Needs are read from it.
---   db.bookkeeping = { mode = "FULL" | "REQUESTS", at, by }
+--   db.bookkeeping = { mode = "FULL" | "REQUESTS", at, by }   (new installs: REQUESTS at 0, see InitGuildSubTables)
 -- Message: BOOKS|<p|r>|<mode>|<at>|<by>   (p = changed now, r = answer to a HELLO)
 --------------------------------------------------------------------------------
 VM.Bookkeeping = {}
@@ -1140,7 +1152,7 @@ end
 
 function BK:GetMode()
     local e = BookEntry()
-    return e and e.mode or "FULL", e
+    return e and e.mode or "REQUESTS", e
 end
 
 function BK:IsRequestsOnly()
@@ -1180,7 +1192,7 @@ function BK:OnMessage(parts, sender)
     local before = self:GetMode()
     local by = StatusField(parts[5])
     VM.db.bookkeeping = { mode = mode, at = at, by = by }
-    if before ~= mode then
+    if before ~= mode and at > 1 then
         VM:Notify(mode == "REQUESTS"
             and string.format("%s turned off Ledger and Ranking for the guild. Requests and what members owe work as before.", by ~= "" and by or "An officer")
             or string.format("%s turned on Ledger and Ranking for the guild.", by ~= "" and by or "An officer"),
@@ -2203,7 +2215,10 @@ function VM:MergeGuildData(target, source)
         end
     end
 
-    -- 8. dbEpoch
+    -- 8. bookkeeping choice (newest wins), dbEpoch
+    if type(source) == "table" and (tonumber(InitBookkeeping(source).at) or 0) > (tonumber(InitBookkeeping(target).at) or 0) then
+        target.bookkeeping = source.bookkeeping
+    end
     target.dbEpoch = math.max(target.dbEpoch or 1, (source and source.dbEpoch) or 1)
 
     InitGuildSubTables(target)

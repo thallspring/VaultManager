@@ -38,6 +38,7 @@ local STATE = {
     },
     ledgerSearchQuery = "",
     ledgerLegacyExpanded = false,
+    historyOpen = {},   -- group key -> opened/closed by hand in the request history
     expandedMains = {},
     expandedRankingMains = {},
     expandedTreeMains = {},
@@ -1099,7 +1100,7 @@ function UI:CreateRequestsHelpModal()
         "• |cff26a6f2APPROVED|r — Accepted. Items are soft-locked in the Vault until withdrawn.\n" ..
         "• |cff44dd77PREPARED|r — Withdrawn by an officer and awaiting Mail or Trade delivery.\n" ..
         "• |cffff5555UNPAID|r — Delivered but not (fully) paid.\n" ..
-        "• |cff999999HISTORY|r — Fulfilled, rejected, cancelled, or written off (pruned after 30 days).\n" ..
+        "• |cff999999HISTORY|r — Fulfilled, rejected, cancelled, or written off, kept for a year. Sort it |cff26a6f2By month|r (this month open, earlier months folded) or |cff26a6f2By member|r (click a name to see their requests).\n" ..
         "• |cffffd700Refund|r — The member put a delivered item back in the Guild Bank: the sale is cancelled (nets to 0g) and the paid amount is booked as refunded. Hand the gold back yourself.\n" ..
         "• |cffffaa00Paid — held by <officer>|r — The member paid; the officer who received the gold has not deposited it yet. Officers see the total per officer at the top (red after 3 days), can mark gold that is already in the bank as |cff44dd77Deposited|r there, and are offered a deposit when they open the Guild Bank.\n" ..
         "|cff26a6f2Everyone|r — request items in the Vault tab or gold with + Request Gold; cancel your own pending/approved requests; one request holds at most 6 stacks. You get a message when your request is approved, ready or sent.\n\n" ..
@@ -3223,6 +3224,7 @@ function UI:BuildRequestsPanel(panel)
     panel.summaryText = summaryText
 
     panel.scroll = CreateScrollArea(panel, -42, 8)
+    panel.scroll.secHeaders, panel.scroll.histHeaders = {}, {}
 end
 
 local function IsSameOfficerName(nameA, nameB)
@@ -3246,6 +3248,7 @@ local function CreateRequestRow(content)
     row.info:SetPoint("TOPLEFT", 10, -6)
     row.info:SetWidth(472)
     row.info:SetJustifyH("LEFT")
+    row.info:SetWordWrap(false)   -- a long reason is cut off (the tooltip has all of it)
 
     row.meta = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     row.meta:SetPoint("TOPLEFT", 10, -24)
@@ -3284,12 +3287,17 @@ local function CreateRequestRow(content)
         local r = selfRow.reqData
         if r and not r.isGoldRequest and r.itemLink and r.itemLink ~= "GOLD" then
             ShowItemTooltip(selfRow, r.itemLink, r.itemID, r.itemName)
+        elseif r and r.isGoldRequest and (r.reason or "") ~= "" then
+            GameTooltip:SetOwner(selfRow, "ANCHOR_BOTTOM")
+            GameTooltip:SetText(r.reason, 1, 1, 1, 1, true)
+            GameTooltip:Show()
         end
     end)
     row:SetScript("OnLeave", function(selfRow)
         local bg = selfRow.baseBg or THEME.rowOdd
         selfRow:SetBackdropColor(bg[1], bg[2], bg[3], bg[4])
         HideItemTooltip()
+        if selfRow.reqData and selfRow.reqData.isGoldRequest then GameTooltip:Hide() end
     end)
     row:SetScript("OnMouseUp", function(selfRow)
         local r = selfRow.reqData
@@ -3410,6 +3418,49 @@ local METHOD_LABELS = {
     WRITEOFF = " (Write-Off)",
 }
 
+-- History: finished requests by month (this month open) or by member (all folded), newest first
+local HISTORY_SORTS = { { key = "MONTH", label = "By month" }, { key = "MEMBER", label = "By member" } }
+local FINISHED_STATUS = { FULFILLED = true, REJECTED = true, WRITTEN_OFF = true, DELETED = true }
+
+local function HistoryTime(req)
+    for _, f in ipairs({ "completedAt", "updatedAt", "createdAt" }) do
+        local at = tonumber(req[f]) or 0
+        if at > 0 then return at end
+    end
+    return 0
+end
+
+local function OptionLabel(options, key)
+    for _, o in ipairs(options) do
+        if o.key == key then return o.label end
+    end
+    return options[1] and options[1].label or ""
+end
+
+-- list is sorted newest first: { key, title, note, open, list }
+local function BuildHistoryGroups(list)
+    local byMember = GetUIPrefs().historySort == "MEMBER"
+    local thisMonth = date("%Y-%m", time())
+    local groups, byKey = {}, {}
+    for _, req in ipairs(list) do
+        local at = HistoryTime(req)
+        local name = byMember and VM:GetMainFor(req.requester or "?")
+        local key = byMember and ("M:" .. name) or date("%Y-%m", at)
+        local g = byKey[key]
+        if not g then
+            g = { key = key, name = name, list = {}, title = byMember and VM:ColorizeName(name) or date("%B %Y", at) }
+            if byMember then g.note = "latest " .. date("%d/%m/%Y", at) end
+            g.open = STATE.historyOpen[key]
+            if g.open == nil then g.open = (key == thisMonth) end
+            byKey[key] = g
+            table.insert(groups, g)
+        end
+        table.insert(g.list, req)
+    end
+    if byMember then table.sort(groups, function(a, b) return a.name:lower() < b.name:lower() end) end
+    return groups
+end
+
 function UI:RefreshRequests()
     if not mainFrame or not mainFrame.panels or not mainFrame.panels[2] then return end
     local panel = mainFrame.panels[2]
@@ -3421,8 +3472,8 @@ function UI:RefreshRequests()
     self:UpdateRequestsTabBadge()
 
     for _, r in ipairs(panel.scroll.rows) do r:Hide() end
-    panel.scroll.secHeaders = panel.scroll.secHeaders or {}
     for _, h in pairs(panel.scroll.secHeaders) do h:Hide() end
+    for _, h in ipairs(panel.scroll.histHeaders) do h:Hide() end
 
     local buckets = {
         PENDING = {},
@@ -3445,7 +3496,10 @@ function UI:RefreshRequests()
 
     for _, req in pairs(VM.db.requests or {}) do
         if not viewerIsOfficer and not IsViewersRequest(req) then
-            table.insert(buckets.OTHERS, req)
+            -- Members: what others got the last month is enough
+            if not FINISHED_STATUS[req.status] or HistoryTime(req) > time() - 30 * 86400 then
+                table.insert(buckets.OTHERS, req)
+            end
         elseif req.status == "PENDING" then
             table.insert(buckets.PENDING, req)
         elseif req.status == "APPROVED" then
@@ -3471,7 +3525,7 @@ function UI:RefreshRequests()
         return (a.completedAt or 0) > (b.completedAt or 0)
     end)
     table.sort(buckets.HISTORY, function(a, b)
-        return (a.completedAt or a.updatedAt or a.createdAt or 0) > (b.completedAt or b.updatedAt or b.createdAt or 0)
+        return HistoryTime(a) > HistoryTime(b)
     end)
     table.sort(buckets.OTHERS, function(a, b)
         return (a.updatedAt or a.completedAt or a.createdAt or 0) > (b.updatedAt or b.completedAt or b.createdAt or 0)
@@ -3518,7 +3572,7 @@ function UI:RefreshRequests()
     local isOff = VM:IsOfficer()
     local me = VM:GetPlayerName()
     local y = 0
-    local rowIdx = 0
+    local rowIdx, groupIdx = 0, 0
 
     if panel.withdrawAllBtn then
         local n = (isOff and VM.Delivery) and #VM.Delivery:GetWithdrawableApproved() or 0
@@ -3636,6 +3690,17 @@ function UI:RefreshRequests()
                     UI:RefreshRequests()
                 end)
                 panel.scroll.secHeaders[sec.key] = hdr
+                if sec.key == "HISTORY" then
+                    hdr.sortBtn = CreateModernDropdown(hdr, 110, 20, "By month")
+                    hdr.sortBtn:SetPoint("RIGHT", -3, 0)
+                    hdr.sortBtn:SetScript("OnClick", function(selfBtn)
+                        UI:OpenChoiceMenu(selfBtn, HISTORY_SORTS, GetUIPrefs().historySort or "MONTH", function(key)
+                            GetUIPrefs().historySort = key
+                            UI:RefreshRequests()
+                        end)
+                    end)
+                    AttachHelp(hdr.sortBtn, "By month: this month is open, earlier months are folded. By member: one line per member, click it to see their requests.")
+                end
             end
 
             hdr:ClearAllPoints()
@@ -3644,8 +3709,39 @@ function UI:RefreshRequests()
             hdr:Show()
             y = y + 26
 
-            if isExpanded then
-                for idx, req in ipairs(list) do
+            if sec.key == "HISTORY" then
+                hdr.sortBtn:SetText(OptionLabel(HISTORY_SORTS, GetUIPrefs().historySort or "MONTH"))
+                hdr.sortBtn:SetShown(isExpanded)
+            end
+
+            local groups = not isExpanded and {} or (sec.key == "HISTORY") and BuildHistoryGroups(list) or { { list = list, open = true } }
+            for _, grp in ipairs(groups) do
+                if grp.key then
+                    groupIdx = groupIdx + 1
+                    local gh = panel.scroll.histHeaders[groupIdx]
+                    if not gh then
+                        gh = CreateFrame("Button", nil, content, "BackdropTemplate")
+                        gh:SetSize(716, 22)
+                        ApplyModernBackdrop(gh, THEME.rowSpecial, THEME.border)
+                        gh.text = gh:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                        gh.text:SetPoint("LEFT", 8, 0)
+                        gh.last = gh:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+                        gh.last:SetPoint("RIGHT", -8, 0)
+                        gh:SetScript("OnClick", function(selfHdr)
+                            STATE.historyOpen[selfHdr.groupKey] = not selfHdr.isOpen
+                            UI:RefreshRequests()
+                        end)
+                        panel.scroll.histHeaders[groupIdx] = gh
+                    end
+                    gh.groupKey, gh.isOpen = grp.key, grp.open
+                    gh:ClearAllPoints()
+                    gh:SetPoint("TOPLEFT", 20, -y)
+                    gh.text:SetText(string.format("%s  %s  |cff999999(%d)|r", grp.open and "[-]" or "[+]", grp.title, #grp.list))
+                    gh.last:SetText(grp.note or "")
+                    gh:Show()
+                    y = y + 24
+                end
+                for idx, req in ipairs(grp.open and grp.list or {}) do
                     rowIdx = rowIdx + 1
                     local row = panel.scroll.rows[rowIdx]
                     if not row then
@@ -3684,7 +3780,7 @@ function UI:RefreshRequests()
                             statusLabel,
                             VM:ColorizeName(req.requester),
                             catTag,
-                            VM:FormatMoney(gAmt),
+                            VM:FormatMoneyShort(gAmt),
                             reasonTxt,
                             leftTag))
                     else
@@ -3695,11 +3791,11 @@ function UI:RefreshRequests()
 
                         local priceNote = ""
                         if reqTotal > 0 and liveTotal > 0 and liveTotal ~= reqTotal then
-                            priceNote = string.format("  |cffaaaaaa(Req: %s | Live: %s)|r", VM:FormatMoney(reqTotal), VM:FormatMoney(liveTotal))
+                            priceNote = string.format("  |cffaaaaaa(Req: %s | Live: %s)|r", VM:FormatMoneyShort(reqTotal), VM:FormatMoneyShort(liveTotal))
                         elseif liveTotal > 0 then
-                            priceNote = string.format("  |cffaaaaaa(%s)|r", VM:FormatMoney(liveTotal))
+                            priceNote = string.format("  |cffaaaaaa(%s)|r", VM:FormatMoneyShort(liveTotal))
                         elseif reqTotal > 0 then
-                            priceNote = string.format("  |cffaaaaaa(%s)|r", VM:FormatMoney(reqTotal))
+                            priceNote = string.format("  |cffaaaaaa(%s)|r", VM:FormatMoneyShort(reqTotal))
                         end
 
                         if VM.Fulfillment:IsGuildPays(req) then
@@ -5632,13 +5728,6 @@ function UI:OpenChoiceMenu(anchor, options, current, onSelect, minWidth)
     m:Show()
 end
 
-local function OptionLabel(options, key)
-    for _, o in ipairs(options) do
-        if o.key == key then return o.label end
-    end
-    return options[1] and options[1].label or ""
-end
-
 -- Section title with a thin line under it
 -- Two collapsible sections (Member / Officer). Member starts open, Officer closed; remembered per player.
 local SECTION_DEFAULT_OPEN = { member = true, officer = false, advanced = false }
@@ -5813,7 +5902,7 @@ local DELIVERY_OPTIONS = {
     { key = "NONE", label = "No preference" }, { key = "MAIL", label = "Mail" }, { key = "TRADE", label = "Trade" },
 }
 local BOOKS_OPTIONS = {
-    { key = "FULL", label = "Full bookkeeping" }, { key = "REQUESTS", label = "Requests and debt only" },
+    { key = "REQUESTS", label = "Requests and debt only" }, { key = "FULL", label = "Full bookkeeping" },
 }
 local RULE_OPTIONS = {
     { key = "FREE", label = "Free-for-All" }, { key = "PERCENT", label = "% of AH price" }, { key = "LOCKED", label = "Locked" },
@@ -6093,7 +6182,7 @@ function UI:BuildSettingsPanel(panel)
         return (VM.Bookkeeping:GetMode())
     end, function(key)
         VM.Bookkeeping:Set(key)
-    end, "Full bookkeeping: everyone sees the Ledger and the Ranking. Requests and debt only: both tabs are hidden for the whole guild, and officers get a Debts tab with who owes what. Everything is still recorded, so you can switch back at any time without losing data.")
+    end, "Full bookkeeping: everyone sees the Ledger and the Ranking. Requests and debt only (standard for new guilds): both tabs are hidden for the whole guild, and officers get a Debts tab with who owes what. Everything is still recorded, so you can switch back at any time without losing data.")
     table.insert(admItems, rBooks)
 
     table.insert(admItems, MakeGroupTitle(adm, "|cff26a6f2Maintenance|r"))
@@ -6203,8 +6292,8 @@ function UI:RefreshSettings()
         panel.booksDropdown:Update()
         StyleRowControl(panel.booksDropdown, isAdmin)
         panel.booksDesc:SetText((mode == "REQUESTS"
-            and "Hidden for the guild. Requests and debt work as before; officers see who owes on the Debts tab."
-            or "Shown to everyone. Choose \"Requests and debt only\" to hide both tabs for the whole guild.")
+            and "Off. Requests and debt work without them; officers see who owes on the Debts tab. Full bookkeeping turns them on for the whole guild."
+            or "Shown to everyone in the guild. Requests and debt only hides both tabs.")
             .. ((entry and (entry.by or "") ~= "") and (" |cff888888Set by " .. entry.by .. ".|r") or ""))
     end
     if panel.resetGuildBtn then

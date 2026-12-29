@@ -9,6 +9,7 @@ local function printed(text)
     for _, p in ipairs(M.prints) do if p:find(text, 1, true) then return true end end
     return false
 end
+local function bodyHas(text) return (SendMailBodyEditBox:GetText() or ""):find(text, 1, true) ~= nil end
 local function prepared(id)
     for _, o in ipairs({ "C", "D" }) do VM.db.requests[o] = nil end
     VM.db.requests[id] = { id = id, requester = "Mango Tidecaller", itemID = 14047, itemName = "Runecloth", itemLink = M.items[14047].link,
@@ -26,6 +27,7 @@ check("CoD is off by default", F:UsesCod() == false)
 check("item attached", M.mail.items[1] ~= nil)
 check("no amount in the money field", M.mail.money == 0 and GetSendMailCOD() == 0 and GetSendMailMoney() == 0)
 check("officer told what is owed", printed("owes"))
+check("mail says what each item costs and what is owed", bodyHas("20x Runecloth: 47g") and bodyHas("You owe 47g for this mail") and not bodyHas("in total"))
 _G.SendMail("Mango Tidecaller", "x", ""); M.advance(2)
 local a = VM.db.requests.A
 check("mail completed the request", a.status == "FULFILLED" and a.completedMethod == "MAIL")
@@ -38,6 +40,7 @@ check("a later trade pays it", F:GetOwedAmount(a) == 0)
 VM.db.uiPrefs.useCod = true
 prepared("B")
 F:PopulateMailFor("Mango Tidecaller"); M.advance(2)
+check("CoD on: no debt text left from the last mail", not bodyHas("You owe"))
 check("CoD on: amount is Cash on Delivery", GetSendMailCOD() == 470000)
 _G.SendMail("Mango Tidecaller", "x", ""); M.advance(2)
 check("CoD on: awaiting payment, not debt", F:GetPaymentState(VM.db.requests.B) == "AWAITING_COD" and F:GetOutstandingFor("Mango Tidecaller") == 0)
@@ -46,6 +49,7 @@ check("CoD on: awaiting payment, not debt", F:GetPaymentState(VM.db.requests.B) 
 prepared("C"); SendMailCODButton:Disable()
 F:PopulateMailFor("Mango Tidecaller"); M.advance(2)
 check("CoD button disabled: no gold filled in", M.mail.money == 0)
+check("CoD refused: the mail says what is owed", bodyHas("You owe 47g for this mail"))
 check("officer warned", printed("Cash on Delivery is not available"))
 SendMailCODButton:Enable()
 prepared("D")
@@ -68,3 +72,24 @@ M.mail = { items = {}, money = 0 }
 F:PopulateMailFor("Mango Tidecaller"); M.advance(1)
 check("gold request fills Send Money", GetSendMailMoney() == 50000)
 M.dumpErrors("final")
+
+-- 4) Text in the mail: older debt, the officer's own words, no text field
+VM.db.uiPrefs.useCod = false
+VM.db.requests.E = nil
+prepared("F"); SendMailBodyEditBox:SetText("Hi, enjoy!")
+local realOutstanding = F.GetOutstandingFor
+F.GetOutstandingFor = function() return 100000 end
+F:PopulateMailFor("Mango Tidecaller"); M.advance(2)
+check("own text is kept", bodyHas("Hi, enjoy!"))
+check("older debt gives a total", bodyHas("you owe 57g in total") and bodyHas("exactly 57g"))
+M.mail = { items = {}, money = 0 }; M.bags[0][10] = { id = 14047, count = 20 }
+F:PopulateMailFor("Mango Tidecaller"); M.advance(2)
+check("filled again: written once", select(2, SendMailBodyEditBox:GetText():gsub("Guild Bank delivery", "")) == 1)
+F.GetOutstandingFor = realOutstanding
+local many = {}
+for i = 1, 12 do many[i] = VM.db.requests.F end
+check("a full mail fits in the 500 characters of a mail", #F:BuildOwedMailText(5640000, "Mango Tidecaller", many) <= 500)
+_G.SendMailBodyEditBox = nil
+M.mail = { items = {}, money = 0 }; M.bags[0][10] = { id = 14047, count = 20 }
+F:PopulateMailFor("Mango Tidecaller"); M.advance(2)
+check("no text field: the subject carries the amount", (SendMailSubjectEditBox:GetText() or ""):find("you owe 47g", 1, true) ~= nil and #SendMailSubjectEditBox:GetText() <= 64)

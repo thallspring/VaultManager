@@ -347,6 +347,8 @@ M.inbox = {}
 M.trade = { items = {}, myMoney = 0, targetMoney = 0 }
 _G.SendMailNameEditBox = Proxy("EditBox", "SendMailNameEditBox")
 _G.SendMailSubjectEditBox = Proxy("EditBox", "SendMailSubjectEditBox")
+_G.SendMailBodyEditBox = Proxy("EditBox", "SendMailBodyEditBox")
+SendMailBodyEditBox.GetInputText = false
 _G.SendMailCODButton = Proxy("CheckButton", "SendMailCODButton")
 _G.SendMailSendMoneyButton = Proxy("CheckButton", "SendMailSendMoneyButton")
 _G.SendMailMoney = Proxy("Frame", "SendMailMoney")

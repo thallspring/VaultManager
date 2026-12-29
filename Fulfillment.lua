@@ -2443,14 +2443,79 @@ local function ClearMailMoney()
     if SendMailMoney and MoneyInputFrame_SetCopper then MoneyInputFrame_SetCopper(SendMailMoney, 0) end
 end
 
+-- The text field of the Send Mail window (its name differs between client versions)
+local function GetMailBody()
+    for _, name in ipairs({ "SendMailBodyEditBox", "MailEditBox" }) do
+        local box = _G[name]
+        if box and box.SetText then
+            local function Read()
+                local text
+                if box.GetInputText then text = box:GetInputText() elseif box.GetText then text = box:GetText() end
+                return type(text) == "string" and text or ""
+            end
+            return box, Read
+        end
+    end
+end
+
+-- Writes our lines in the mail; text the officer typed stays above them. nil removes our own lines.
+local lastMailNote
+local function SetMailNote(note)
+    local box, Read = GetMailBody()
+    if not box then return false end
+    local text = Read()
+    if lastMailNote then
+        local s, e = text:find(lastMailNote, 1, true)
+        if s then text = (text:sub(1, s - 1) .. text:sub(e + 1)):gsub("%s+$", "") end
+    end
+    lastMailNote = note
+    if note then text = (text ~= "" and (text .. "\n\n") or "") .. note end
+    if text ~= Read() then box:SetText(text) end
+    return note == nil or Read():find(note, 1, true) ~= nil
+end
+
+-- Mail text for a member who has to pay: each item with its price, and what they owe in all
+function Fulfillment:BuildOwedMailText(amount, requester, reqs)
+    local lines = { "Guild Bank delivery:" }
+    for i, r in ipairs(reqs or {}) do
+        if i > 6 and #reqs > 7 then
+            table.insert(lines, string.format("+%d more", #reqs - 6))
+            break
+        end
+        local due = self:GetExpectedMemberPayment(r)
+        table.insert(lines, string.format("%dx %s: %s", tonumber(r.count) or 1, CleanItemDisplay(r.itemName or r.itemLink),
+            due > 0 and VM:FormatMoneyPlain(due) or "free"))
+    end
+    table.insert(lines, "")
+    table.insert(lines, string.format("You owe %s for this mail.", VM:FormatMoneyPlain(amount)))
+    local earlier = self:GetOutstandingFor(requester)
+    if earlier > 0 then
+        table.insert(lines, string.format("With earlier deliveries you owe %s in total.", VM:FormatMoneyPlain(amount + earlier)))
+    end
+    table.insert(lines, string.format("Please put exactly %s in the Guild Bank, or pay an officer in a trade.", VM:FormatMoneyPlain(amount + earlier)))
+    return table.concat(lines, "\n")
+end
+
+function Fulfillment:WriteOwedInMail(amount, requester, reqs)
+    if SetMailNote(self:BuildOwedMailText(amount, requester, reqs)) then return end
+    -- No text field found: the subject carries the amount instead (max 64 characters)
+    local owe = " - you owe " .. VM:FormatMoneyPlain(amount)
+    local subj = SendMailSubjectEditBox and SendMailSubjectEditBox:GetText() or ""
+    if SendMailSubjectEditBox and not subj:find(owe, 1, true) then
+        SendMailSubjectEditBox:SetText(subj:sub(1, 64 - #owe) .. owe)
+    end
+end
+
 -- What the member pays for an item mail. The amount is only entered when CoD is on and really selected.
-function Fulfillment:SetMailPayment(amount, requester)
+function Fulfillment:SetMailPayment(amount, requester, reqs)
     ClearMailMoney()
+    SetMailNote(nil)
     if amount <= 0 then return end
     local who = VM:NormalizeName(requester)
     if not self:UsesCod() then
         VM:Print(string.format("|cffffaa00%s owes %s for this mail. No gold is filled in; it shows as unpaid until they pay (trade or Guild Bank deposit).|r",
             who, VM:FormatMoney(amount)))
+        self:WriteOwedInMail(amount, requester, reqs)
         return
     end
     local function CodSelected()
@@ -2462,6 +2527,7 @@ function Fulfillment:SetMailPayment(amount, requester)
     local function Refuse()
         ClearMailMoney()
         VM:Print(string.format("|cffff4444Cash on Delivery is not available in the mail window. The amount was removed so no gold is sent to %s; the mail goes out unpaid.|r", who))
+        Fulfillment:WriteOwedInMail(amount, requester, reqs)
     end
     if not CodSelected() then Refuse() return end
     if SendMailMoney and MoneyInputFrame_SetCopper then MoneyInputFrame_SetCopper(SendMailMoney, amount) end
@@ -2511,6 +2577,7 @@ function Fulfillment:PopulateMail(req)
     end
 
     if req.isGoldRequest then
+        SetMailNote(nil)
         local goldAmt = tonumber(req.goldAmount or req.quotedTotalPrice or req.quotedUnitPrice) or 0
         if SendMailSubjectEditBox then
             local subj = (req.reason and req.reason ~= "") and ("Guild Bank: " .. req.reason) or "Guild Bank: Gold Request"
@@ -2546,7 +2613,7 @@ function Fulfillment:PopulateMail(req)
         VM:Print(string.format("|cffffaa00Attached available items, but %d more %s missing from bags.|r",
             left, req.itemLink or req.itemName or "Item"))
     end
-    self:SetMailPayment(self:GetExpectedMemberPayment(req), req.requester)
+    self:SetMailPayment(self:GetExpectedMemberPayment(req), req.requester, { req })
 end
 
 --------------------------------------------------------------------------------
@@ -2632,7 +2699,7 @@ function Fulfillment:PopulateMailFor(requester)
         local req = items[idx]
         if not req then
             -- After the last item: the mail window drops Cash on Delivery while nothing is attached
-            self:SetMailPayment(totalCOD, items[1].requester)
+            self:SetMailPayment(totalCOD, items[1].requester, items)
             return
         end
         self.fulfillStarted[req.id] = true

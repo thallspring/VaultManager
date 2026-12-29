@@ -9,7 +9,7 @@ _G.VaultManager = VM
 VM.PREFIX = "VMGR_V1"
 VM.VERSION = 9
 -- Development build marker: set to e.g. "1.6.0-dev.1 (date)" while testing, nil for releases
-VM.BUILD = "2.0.4-dev.11 (2026-12-29)"
+VM.BUILD = "2.0.4-dev.12 (2026-12-29)"
 VM.OFFICER_MAX_RANK_INDEX = 1
 -- Admin ranks (by index, never by name): 0 = Guild Master, 1 = the guild's built-in officer rank.
 -- Only admin ranks may change Vault Manager configuration (officer ranks, tab rules, guild reset).
@@ -1118,6 +1118,85 @@ function MS:OnPeerHello(peerTs)
         MS.answerPending = nil
         if (MS.answerSeenTs or 0) >= MS:GetMaxTs() and (GetTime() - (MS.answerSeenAt or 0)) < STATUS_ANSWER_SUPPRESS then return end
         SendStatuses("r")
+    end
+    if C_Timer and C_Timer.After then C_Timer.After(2 + math.random() * 6, Run) else Run() end
+end
+
+--------------------------------------------------------------------------------
+-- Bookkeeping (2.0.4): guild-wide choice between full bookkeeping (Ledger and Ranking for everyone)
+-- and "requests and debt only" (both hidden, officers get a Debts tab). Only the view changes: the
+-- Ledger is still recorded and synced, because debt, refunds and Guild Needs are read from it.
+--   db.bookkeeping = { mode = "FULL" | "REQUESTS", at, by }
+-- Message: BOOKS|<p|r>|<mode>|<at>|<by>   (p = changed now, r = answer to a HELLO)
+--------------------------------------------------------------------------------
+VM.Bookkeeping = {}
+local BK = VM.Bookkeeping
+BK.MODES = { FULL = true, REQUESTS = true }
+
+local function BookEntry()
+    local e = VM.db and VM.db.bookkeeping
+    return (type(e) == "table" and BK.MODES[e.mode]) and e or nil
+end
+
+function BK:GetMode()
+    local e = BookEntry()
+    return e and e.mode or "FULL", e
+end
+
+function BK:IsRequestsOnly()
+    return self:GetMode() == "REQUESTS"
+end
+
+function BK:GetTs()
+    local e = BookEntry()
+    return e and tonumber(e.at) or 0
+end
+
+local function SendBookkeeping(kind)
+    local e = BookEntry()
+    if not e or not VM.Comms then return end
+    VM.Comms:SendRaw(string.format("BOOKS|%s|%s|%d|%s", kind, e.mode, tonumber(e.at) or 0, StatusField(e.by)))
+end
+
+-- Guild configuration: Guild Master / officer rank only
+function BK:Set(mode)
+    if not VM:IsAdmin() or not self.MODES[mode] or self:GetMode() == mode then return false end
+    -- Always newer than the choice it replaces, also when that came from a PC with a clock ahead
+    VM.db.bookkeeping = { mode = mode, at = math.max(VM:ServerNow(), self:GetTs() + 1), by = VM:CanonicalActor(VM:GetPlayerName()) }
+    SendBookkeeping("p")
+    if VM.UI then VM.UI:RefreshAll() end
+    return true
+end
+
+-- Only accepted from the Guild Master / officer rank; newest wins
+function BK:OnMessage(parts, sender)
+    if not VM:IsAdminName(sender) then return false end
+    local mode, at = parts[3], tonumber(parts[4])
+    if not mode or not self.MODES[mode] or not at or at > VM:ServerNow() + 300 then return false end
+    if parts[2] == "r" and at >= (self.answerSeenTs or 0) then
+        self.answerSeenTs, self.answerSeenAt = at, GetTime()
+    end
+    if at <= self:GetTs() then return false end
+    local before = self:GetMode()
+    local by = StatusField(parts[5])
+    VM.db.bookkeeping = { mode = mode, at = at, by = by }
+    if before ~= mode then
+        VM:Notify(mode == "REQUESTS"
+            and string.format("%s turned off Ledger and Ranking for the guild. Requests and what members owe work as before.", by ~= "" and by or "An officer")
+            or string.format("%s turned on Ledger and Ranking for the guild.", by ~= "" and by or "An officer"),
+            { key = "bookkeeping", noPopup = true })
+    end
+    return true
+end
+
+-- A peer has an older choice (HELLO field 15): one admin answers
+function BK:OnPeerHello(peerTs)
+    if self.answerPending or not VM:IsAdmin() or self:GetTs() <= (tonumber(peerTs) or 0) then return end
+    self.answerPending = true
+    local function Run()
+        BK.answerPending = nil
+        if (BK.answerSeenTs or 0) >= BK:GetTs() and (GetTime() - (BK.answerSeenAt or 0)) < STATUS_ANSWER_SUPPRESS then return end
+        SendBookkeeping("r")
     end
     if C_Timer and C_Timer.After then C_Timer.After(2 + math.random() * 6, Run) else Run() end
 end

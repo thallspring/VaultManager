@@ -20,4 +20,5 @@ Ranking.lua
 Minimap.lua
 UI.lua
 NeedsUI.lua
+DebtsUI.lua
 Cleanout.lua

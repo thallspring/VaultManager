@@ -734,6 +734,35 @@ function Fulfillment:GetOutstandingRequests(name)
     return list
 end
 
+-- Everyone who owes something, most first: { main, total, oldest, reqs = { { req, owed }, ... } }
+function Fulfillment:GetDebtOverview()
+    local byMain, list, sum = {}, {}, 0
+    for _, req in pairs((VM.db and VM.db.requests) or {}) do
+        local owed = self:GetOwedAmount(req)
+        if owed > 0 and not self:IsAwaitingCod(req) then
+            local main = VM:GetMainFor(VM:NormalizeName(req.requester))
+            local g = byMain[main]
+            if not g then
+                g = { main = main, total = 0, reqs = {} }
+                byMain[main] = g
+                table.insert(list, g)
+            end
+            g.total = g.total + owed
+            sum = sum + owed
+            table.insert(g.reqs, { req = req, owed = owed })
+        end
+    end
+    for _, g in ipairs(list) do
+        table.sort(g.reqs, function(a, b) return (tonumber(a.req.completedAt) or 0) < (tonumber(b.req.completedAt) or 0) end)
+        g.oldest = tonumber(g.reqs[1].req.completedAt) or 0
+    end
+    table.sort(list, function(a, b)
+        if a.total ~= b.total then return a.total > b.total end
+        return a.main < b.main
+    end)
+    return list, sum
+end
+
 function Fulfillment:GetOutstandingFor(name)
     local total = 0
     for _, req in ipairs(self:GetOutstandingRequests(name)) do

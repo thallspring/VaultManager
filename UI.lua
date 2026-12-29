@@ -919,13 +919,13 @@ local TAB_HELP = {
             "• |cff26a6f2Reassign|r moves an entry to another member or to the guild (e.g. raid loot deposited by a raider).\n" ..
             "• A deposit of the same item and amount someone withdrew earlier is paired automatically (any time later). |cffffd700Pair|r / |cffffd700Unpair|r does it by hand; an unpaired entry is never paired automatically again. |cffff5555X|r deletes an entry for the whole guild (it is not re-imported from the bank log).\n" ..
             "• |cffffd700+ Add Entry|r logs a guild expense, or gold a member gave you outside the bank.\n" ..
-            "• The buttons on an entry (Reassign, Pair, X) appear when you move the mouse over it.",
+            "• The buttons on an entry (Reassign, Pair, X) are always shown.",
     },
     RANKING = {
         title = "Ranking — Help",
         body =
             "|cff26a6f2Everyone|r\n" ..
-            "• Contribution per main character: |cff44dd77Contributed|r (deposits and payments) minus |cffff6666Withdrawn|r (items taken or bought).\n" ..
+            "• Contribution per main character: |cff44dd77Contributed|r (deposits and payments) minus |cffff6666Received|r (items taken or bought).\n" ..
             "• Values use the current AH price. Click a column to sort, the period button to limit it to this or last month.\n" ..
             "• |cff999999Free-for-All|r items can be left out with the checkbox. Former members (Legacy) are shown at the bottom.\n" ..
             "• Click a member to see the entries behind the numbers.\n\n" ..
@@ -2267,13 +2267,11 @@ function UI:CreateMainFrame()
     end)
     scanHover:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-    local tabNames = { "Vault", "Requests", "Ledger", "Ranking", "Roster", "Settings", "Guild Needs" }
-    -- Panel index -> position in the nav bar (Guild Needs sits next to Requests)
-    local NAV_POS = { 1, 2, 4, 5, 6, 7, 3 }
+    local tabNames = { "Vault", "Requests", "Ledger", "Ranking", "Roster", "Settings", "Guild Needs", "Debts" }
     mainFrame.navButtons = {}
     for i, name in ipairs(tabNames) do
         local btn = CreateModernButton(mainFrame, 106, 28, name)
-        btn:SetPoint("TOPLEFT", 14 + (NAV_POS[i] - 1) * 110, -48)
+        btn:SetPoint("TOPLEFT", 14 + (i - 1) * 110, -48)   -- placed by LayoutNav
 
         btn.activeBar = btn:CreateTexture(nil, "OVERLAY")
         btn.activeBar:SetHeight(2)
@@ -2289,7 +2287,7 @@ function UI:CreateMainFrame()
     end
 
     mainFrame.panels = {}
-    for i = 1, 7 do
+    for i = 1, #tabNames do
         local p = CreateFrame("Frame", nil, mainFrame, "BackdropTemplate")
         p:SetPoint("TOPLEFT", 14, -84)
         p:SetPoint("BOTTOMRIGHT", -14, 14)
@@ -2305,6 +2303,8 @@ function UI:CreateMainFrame()
     self:BuildRosterPanel(mainFrame.panels[5])
     self:BuildSettingsPanel(mainFrame.panels[6])
     if self.BuildNeedsPanel then self:BuildNeedsPanel(mainFrame.panels[7]) end
+    if self.BuildDebtsPanel then self:BuildDebtsPanel(mainFrame.panels[8]) end
+    self:LayoutNav()
 end
 
 --------------------------------------------------------------------------------
@@ -5812,6 +5812,9 @@ local SCALE_OPTIONS = {
 local DELIVERY_OPTIONS = {
     { key = "NONE", label = "No preference" }, { key = "MAIL", label = "Mail" }, { key = "TRADE", label = "Trade" },
 }
+local BOOKS_OPTIONS = {
+    { key = "FULL", label = "Full bookkeeping" }, { key = "REQUESTS", label = "Requests and debt only" },
+}
 local RULE_OPTIONS = {
     { key = "FREE", label = "Free-for-All" }, { key = "PERCENT", label = "% of AH price" }, { key = "LOCKED", label = "Locked" },
 }
@@ -5855,6 +5858,7 @@ function UI:BuildSettingsPanel(panel)
     panel.legacyFilterCb = AddRowCheck(rLegacy, "Show former guild members (Legacy Members) in the Ranking.", function(cb)
         GetUIPrefs().showLegacyRanking = cb:GetChecked() and true or false
     end)
+    panel.legacyRow = rLegacy
     table.insert(memItems, rLegacy)
 
     table.insert(memItems, MakeGroupTitle(mem, "|cff26a6f2Messages|r"))
@@ -6081,6 +6085,17 @@ function UI:BuildSettingsPanel(panel)
     panel.unpurchasedNote = unpurchased
     table.insert(admItems, unpurchased)
 
+    table.insert(admItems, MakeGroupTitle(adm, "|cff26a6f2Bookkeeping|r"))
+    local rBooks = MakeSettingRow(adm, "Ledger and Ranking", " ")
+    rBooks.desc:SetWidth(440)
+    panel.booksDesc = rBooks.desc
+    panel.booksDropdown = AddRowDropdown(rBooks, 190, BOOKS_OPTIONS, function()
+        return (VM.Bookkeeping:GetMode())
+    end, function(key)
+        VM.Bookkeeping:Set(key)
+    end, "Full bookkeeping: everyone sees the Ledger and the Ranking. Requests and debt only: both tabs are hidden for the whole guild, and officers get a Debts tab with who owes what. Everything is still recorded, so you can switch back at any time without losing data.")
+    table.insert(admItems, rBooks)
+
     table.insert(admItems, MakeGroupTitle(adm, "|cff26a6f2Maintenance|r"))
     local rReset = MakeSettingRow(adm, "Guild-wide reset", " ")
     rReset.desc:SetWidth(440)
@@ -6126,6 +6141,7 @@ function UI:RefreshSettings()
     if panel.scaleDropdown then panel.scaleDropdown:Update() end
     if panel.delivDropdown then panel.delivDropdown:Update() end
     if panel.minimapCb then panel.minimapCb:SetChecked(not (VM.db and VM.db.minimap and VM.db.minimap.hide == true)) end
+    if panel.legacyRow then panel.legacyRow.wanted = not VM.Bookkeeping:IsRequestsOnly() end
     if panel.legacyFilterCb then panel.legacyFilterCb:SetChecked(uiPrefs.showLegacyRanking ~= false) end
     if panel.chatNotifCb then panel.chatNotifCb:SetChecked(uiPrefs.enableChatNotifications ~= false) end
     if panel.noticePopupCb then panel.noticePopupCb:SetChecked(uiPrefs.noticePopups ~= false) end
@@ -6181,6 +6197,15 @@ function UI:RefreshSettings()
     if panel.adminNote then
         panel.adminNote:SetText(isAdmin and "Applies to the whole guild and is shared with every member automatically. Only the Guild Master and the guild's officer rank can change it."
             or "|cffff8844Locked: only the Guild Master and the guild's officer rank can change these settings.|r")
+    end
+    if panel.booksDropdown then
+        local mode, entry = VM.Bookkeeping:GetMode()
+        panel.booksDropdown:Update()
+        StyleRowControl(panel.booksDropdown, isAdmin)
+        panel.booksDesc:SetText((mode == "REQUESTS"
+            and "Hidden for the guild. Requests and debt work as before; officers see who owes on the Debts tab."
+            or "Shown to everyone. Choose \"Requests and debt only\" to hide both tabs for the whole guild.")
+            .. ((entry and (entry.by or "") ~= "") and (" |cff888888Set by " .. entry.by .. ".|r") or ""))
     end
     if panel.resetGuildBtn then
         ApplyButtonState(panel.resetGuildBtn, isAdmin and "active" or "disabled")
@@ -6773,16 +6798,50 @@ function UI:RefreshAllTabs()
 end
 
 -- Tab key / shoulder buttons follow the order of the nav bar
-local NAV_ORDER = { 1, 2, 7, 3, 4, 5, 6 }
+-- (Guild Needs sits next to Requests; Debts takes the place of Ledger and Ranking)
+local NAV_ORDER = { 1, 2, 7, 8, 3, 4, 5, 6 }
+
+-- Which tabs this player can open. With "requests and debt only" (Settings > Guild Configuration)
+-- Ledger and Ranking are gone; officers get Debts and reach the full log from there.
+function UI:IsTabAvailable(i)
+    local requestsOnly = VM.Bookkeeping:IsRequestsOnly()
+    if i == 3 then return not requestsOnly or VM:IsOfficer() end
+    if i == 4 then return not requestsOnly end
+    if i == 8 then return requestsOnly and VM:IsOfficer() end
+    return true
+end
+
+local function GetNavTabs()
+    local list = {}
+    for _, t in ipairs(NAV_ORDER) do
+        if UI:IsTabAvailable(t) and not (t == 3 and VM.Bookkeeping:IsRequestsOnly()) then table.insert(list, t) end
+    end
+    return list
+end
+
+function UI:LayoutNav()
+    for _, btn in ipairs(mainFrame.navButtons) do btn:Hide() end
+    for pos, t in ipairs(GetNavTabs()) do
+        local btn = mainFrame.navButtons[t]
+        btn:ClearAllPoints()
+        btn:SetPoint("TOPLEFT", 14 + (pos - 1) * 110, -48)
+        btn:Show()
+    end
+    if not self:IsTabAvailable(STATE.currentTab) then
+        STATE.currentTab = 1
+        HideAllPopups()
+    end
+end
+
 function UI:CycleTab(delta)
-    local pos = 1
-    for i, t in ipairs(NAV_ORDER) do if t == STATE.currentTab then pos = i end end
-    pos = ((pos - 1 + delta) % #NAV_ORDER) + 1
-    self:SelectTab(NAV_ORDER[pos])
+    local tabs, pos = GetNavTabs(), 1
+    for i, t in ipairs(tabs) do if t == STATE.currentTab then pos = i end end
+    pos = ((pos - 1 + delta) % #tabs) + 1
+    self:SelectTab(tabs[pos])
 end
 
 function UI:SelectTab(tabIndex)
-    if not tabIndex or tabIndex < 1 or tabIndex > 7 then return end
+    if not tabIndex or tabIndex < 1 or tabIndex > 8 or not self:IsTabAvailable(tabIndex) then return end
     STATE.currentTab = tabIndex
     HideAllPopups()
     self:RefreshAll()
@@ -6800,7 +6859,7 @@ function UI:UpdateRoleBadge()
         badge.tip = "You can approve, withdraw and deliver requests and correct the Ledger. Guild configuration (tab rules, officer ranks, reset) needs the Guild Master or the guild's officer rank."
     else
         badge.text:SetText("|cff26a6f2Member|r")
-        badge.tip = "You can browse the vault, request items and gold, cancel your own requests and follow the Ledger and Ranking. Officer buttons are hidden or greyed out."
+        badge.tip = "You can browse the vault, request items and gold, cancel your own requests" .. (VM.Bookkeeping:IsRequestsOnly() and "" or " and follow the Ledger and Ranking") .. ". Officer buttons are hidden or greyed out."
     end
 end
 
@@ -6828,7 +6887,7 @@ function UI:RefreshAll()
     if VM.isUnguilded then
         mainFrame.scanInfo:SetText("Not in a guild")
         self:UpdateScanStatusButton()
-        for i = 1, 7 do
+        for i = 1, #mainFrame.panels do
             if mainFrame.panels[i] then
                 mainFrame.panels[i]:Hide()
             end
@@ -6865,22 +6924,24 @@ function UI:RefreshAll()
     end
 
     if self.UpdateNeedsTabLabel then self:UpdateNeedsTabLabel() end
-    for i = 1, 7 do
+    self:LayoutNav()
+    -- The full log is opened from Debts when the Ledger tab is off: keep Debts marked
+    local navTab = (STATE.currentTab == 3 and VM.Bookkeeping:IsRequestsOnly()) and 8 or STATE.currentTab
+    for i = 1, #mainFrame.panels do
         local btn = mainFrame.navButtons[i]
         local panel = mainFrame.panels[i]
         if btn and panel then
-            if i == STATE.currentTab then
+            panel:SetShown(i == STATE.currentTab)
+            if i == navTab then
                 if btn.activeBar then btn.activeBar:Show() end
                 btn.customBg = { 0.14, 0.20, 0.28, 1 }
                 btn:SetBackdropColor(0.14, 0.20, 0.28, 1)
                 SetButtonAccent(btn, THEME.accent)
-                panel:Show()
             else
                 if btn.activeBar then btn.activeBar:Hide() end
                 btn.customBg = nil
                 btn:SetBackdropColor(THEME.btnBg[1], THEME.btnBg[2], THEME.btnBg[3], 1)
                 SetButtonAccent(btn, THEME.border)
-                panel:Hide()
             end
         end
     end
@@ -6896,5 +6957,6 @@ function UI:RefreshAll()
     elseif STATE.currentTab == 5 then self:RefreshRoster()
     elseif STATE.currentTab == 6 then self:RefreshSettings()
     elseif STATE.currentTab == 7 and self.RefreshNeeds then self:RefreshNeeds()
+    elseif STATE.currentTab == 8 and self.RefreshDebts then self:RefreshDebts()
     end
 end

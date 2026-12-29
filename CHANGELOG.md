@@ -14,6 +14,8 @@ All notable changes to **Vault Manager** will be documented in this file.
 - Unpaid requests are settled by themselves when the member puts **exactly the owed amount** in the Guild Bank (for one request, or for everything they owe in one deposit). It happens when an officer opens the Guild Bank or logs in; for requests sent by mail it is the officer who sent them. With any other amount the officer still clicks *Paid*.
 
 ### Changed
+- **Cash on Delivery is now off by default** (Officer Settings > *Cash on Delivery*). *Fill Mail* no longer enters the member's price in the mail window, because with CoD blocked by the server that gold could be sent to the member instead. Turn it on once CoD works again; if the mail window still does not accept it, the amount is removed and you are told.
+- A request sent by mail without CoD now shows as **unpaid** instead of *awaiting CoD payment*: it counts in what the member owes, a later trade can pay it, and it can be written off.
 - **Paid** now recognises a member who put the gold in the Guild Bank themselves: their own deposit since the request is used as the payment, so it shows as *deposited* and no officer is listed as holding it. One deposit can pay for several requests; what is left over stays the member's donation. Without such a deposit the gold is recorded as held by the officer, as before.
 - Officers who left the guild are no longer listed under *Held by officers, not deposited* in Requests. If they really still hold member payments, the amount is shown on their name under Legacy Members in the Ledger.
 - Clean Out deposits the sale gold in whole gold, rounded like request prices (to the nearest gold, at least 1g). The Taken out window shows the amount that will be deposited.

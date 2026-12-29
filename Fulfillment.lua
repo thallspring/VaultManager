@@ -720,13 +720,13 @@ function Fulfillment:RecordDeliveryPayments(payer, amount, method, reqs)
 end
 
 -- Unpaid trade/manual deliveries of a member (incl. alts of the same main), oldest first.
--- Mail CoD that is still on its way is "awaiting payment", not debt, and is excluded.
+-- A CoD mail this officer sent that is still on its way is "awaiting payment", not debt, and is excluded.
 function Fulfillment:GetOutstandingRequests(name)
     local list = {}
     local main = VM:GetMainFor(VM:NormalizeName(name))
     if not VM.db or not VM.db.requests or main == "" then return list end
     for _, req in pairs(VM.db.requests) do
-        if req.completedMethod ~= "MAIL" and VM:GetMainFor(VM:NormalizeName(req.requester)) == main and self:GetOwedAmount(req) > 0 then
+        if not self:IsAwaitingCod(req) and VM:GetMainFor(VM:NormalizeName(req.requester)) == main and self:GetOwedAmount(req) > 0 then
             table.insert(list, req)
         end
     end
@@ -742,10 +742,15 @@ function Fulfillment:GetOutstandingFor(name)
     return total
 end
 
+-- Only the officer who sent a mail knows whether it was Cash on Delivery; any other mail is unpaid debt
+function Fulfillment:IsAwaitingCod(req)
+    return req.completedMethod == "MAIL" and VM.Delivery ~= nil and VM.Delivery:IsCodTracked(req.id)
+end
+
 -- Payment state of a delivered request: nil (nothing due), "AWAITING_COD" or "OWES"
 function Fulfillment:GetPaymentState(req)
     if self:GetOwedAmount(req) <= 0 then return nil end
-    return (req.completedMethod == "MAIL") and "AWAITING_COD" or "OWES"
+    return self:IsAwaitingCod(req) and "AWAITING_COD" or "OWES"
 end
 
 -- Complete without Mail/Trade: the officer says whether the member already paid
@@ -2424,6 +2429,58 @@ local function AttachItemsFromBags(req, attachFn)
     return remaining
 end
 
+-- Cash on Delivery is opt-in per officer (Officer Settings, off by default): the server can block it,
+-- and an amount in the money field without a working CoD would be SENT to the member instead.
+function Fulfillment:UsesCod()
+    local prefs = VM.db and VM.db.uiPrefs
+    return (prefs and prefs.useCod == true) or false
+end
+
+local function ClearMailMoney()
+    Fulfillment.codWatch = (Fulfillment.codWatch or 0) + 1
+    if SendMailCODButton then SendMailCODButton:SetChecked(false) end
+    if SendMailSendMoneyButton then SendMailSendMoneyButton:SetChecked(true) end
+    if SendMailMoney and MoneyInputFrame_SetCopper then MoneyInputFrame_SetCopper(SendMailMoney, 0) end
+end
+
+-- What the member pays for an item mail. The amount is only entered when CoD is on and really selected.
+function Fulfillment:SetMailPayment(amount, requester)
+    ClearMailMoney()
+    if amount <= 0 then return end
+    local who = VM:NormalizeName(requester)
+    if not self:UsesCod() then
+        VM:Print(string.format("|cffffaa00%s owes %s for this mail. No gold is filled in; it shows as unpaid until they pay (trade or Guild Bank deposit).|r",
+            who, VM:FormatMoney(amount)))
+        return
+    end
+    local function CodSelected()
+        return SendMailCODButton ~= nil and SendMailCODButton:IsEnabled() and SendMailCODButton:GetChecked()
+            and not (SendMailSendMoneyButton and SendMailSendMoneyButton:GetChecked())
+    end
+    if SendMailSendMoneyButton then SendMailSendMoneyButton:SetChecked(false) end
+    if SendMailCODButton then SendMailCODButton:SetChecked(true) end
+    local function Refuse()
+        ClearMailMoney()
+        VM:Print(string.format("|cffff4444Cash on Delivery is not available in the mail window. The amount was removed so no gold is sent to %s; the mail goes out unpaid.|r", who))
+    end
+    if not CodSelected() then Refuse() return end
+    if SendMailMoney and MoneyInputFrame_SetCopper then MoneyInputFrame_SetCopper(SendMailMoney, amount) end
+    if not CodSelected() then Refuse() return end
+    -- The mail window may switch back to Send Money when it updates: watch it until this mail is sent
+    self.codWatch = (self.codWatch or 0) + 1
+    local watch = self.codWatch
+    local function Watch()
+        if watch ~= self.codWatch or not self.isMailOpen or not (GetSendMailItem and GetSendMailItem(1)) then return end
+        if not CodSelected() then
+            local inField = MoneyInputFrame_GetCopper and SendMailMoney and MoneyInputFrame_GetCopper(SendMailMoney) or amount
+            if inField == amount then Refuse() end
+            return
+        end
+        C_Timer.After(0.2, Watch)
+    end
+    if C_Timer and C_Timer.After then C_Timer.After(0.2, Watch) end
+end
+
 -- Finds items in player's bags (or sets Send Money for gold requests) in Send Mail
 function Fulfillment:PopulateMail(req)
     if not req then return end
@@ -2471,20 +2528,7 @@ function Fulfillment:PopulateMail(req)
         SendMailSubjectEditBox:SetText(string.format("Guild Bank: %dx %s", req.count or 1, CleanItemDisplay(req.itemName or req.itemLink)))
     end
 
-    local totalCOD = self:GetExpectedMemberPayment(req)
-    if totalCOD > 0 then
-        if SendMailSendMoneyButton then SendMailSendMoneyButton:SetChecked(false) end
-        if SendMailCODButton then SendMailCODButton:SetChecked(true) end
-        if SendMailMoney and MoneyInputFrame_SetCopper then
-            MoneyInputFrame_SetCopper(SendMailMoney, totalCOD)
-        end
-    else
-        if SendMailCODButton then SendMailCODButton:SetChecked(false) end
-        if SendMailSendMoneyButton then SendMailSendMoneyButton:SetChecked(true) end
-        if SendMailMoney and MoneyInputFrame_SetCopper then
-            MoneyInputFrame_SetCopper(SendMailMoney, 0)
-        end
-    end
+    ClearMailMoney()
 
     local left = AttachItemsFromBags(req, function()
         -- Attach into the first empty Send Mail slot (calling without an index can overwrite slot 1)
@@ -2502,6 +2546,7 @@ function Fulfillment:PopulateMail(req)
         VM:Print(string.format("|cffffaa00Attached available items, but %d more %s missing from bags.|r",
             left, req.itemLink or req.itemName or "Item"))
     end
+    self:SetMailPayment(self:GetExpectedMemberPayment(req), req.requester)
 end
 
 --------------------------------------------------------------------------------
@@ -2578,21 +2623,18 @@ function Fulfillment:PopulateMailFor(requester)
 
     local totalCOD = 0
     for _, req in ipairs(items) do totalCOD = totalCOD + self:GetExpectedMemberPayment(req) end
-    if totalCOD > 0 then
-        if SendMailSendMoneyButton then SendMailSendMoneyButton:SetChecked(false) end
-        if SendMailCODButton then SendMailCODButton:SetChecked(true) end
-    else
-        if SendMailCODButton then SendMailCODButton:SetChecked(false) end
-        if SendMailSendMoneyButton then SendMailSendMoneyButton:SetChecked(true) end
-    end
-    if SendMailMoney and MoneyInputFrame_SetCopper then MoneyInputFrame_SetCopper(SendMailMoney, totalCOD) end
+    ClearMailMoney()
 
     -- Attach one order at a time (stack splits need a moment to settle)
     local idx = 0
     local function Next()
         idx = idx + 1
         local req = items[idx]
-        if not req then return end
+        if not req then
+            -- After the last item: the mail window drops Cash on Delivery while nothing is attached
+            self:SetMailPayment(totalCOD, items[1].requester)
+            return
+        end
         self.fulfillStarted[req.id] = true
         local left = AttachItemsFromBags(req, AttachToMail)
         if left > 0 then

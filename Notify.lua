@@ -185,7 +185,7 @@ local function BuildTasks()
     -- For you
     if owed > 0 then
         local what = owedCount == 1 and ItemText(owedReq) or string.format("%d requests", owedCount)
-        Add(t.mine, "debt", string.format("You owe |cffffd700%s|r for %s. Pay it to an officer in a trade.", VM:FormatMoney(owed), what))
+        Add(t.mine, "debt", string.format("You owe |cffffd700%s|r for %s. Pay it to an officer in a trade or put it in the Guild Bank.", VM:FormatMoney(owed), what))
     end
     table.sort(mineReq, function(a, b) return (a.createdAt or 0) < (b.createdAt or 0) end)
     for _, req in ipairs(mineReq) do

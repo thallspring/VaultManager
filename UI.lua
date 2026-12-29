@@ -434,6 +434,7 @@ local function GetUIPrefs()
         officerPopups = true,
         notifyNewerVersion = true,
         autoOpenAtBank = true,
+        useCod = false,
     }
     for k, v in pairs(defaults) do
         if VM.db.uiPrefs[k] == nil then
@@ -1097,7 +1098,7 @@ function UI:CreateRequestsHelpModal()
         "• |cffffcc33PENDING|r — Waiting for officer approval. The items are already reserved.\n" ..
         "• |cff26a6f2APPROVED|r — Accepted. Items are soft-locked in the Vault until withdrawn.\n" ..
         "• |cff44dd77PREPARED|r — Withdrawn by an officer and awaiting Mail or Trade delivery.\n" ..
-        "• |cffff5555UNPAID|r — Delivered by trade but not (fully) paid.\n" ..
+        "• |cffff5555UNPAID|r — Delivered but not (fully) paid.\n" ..
         "• |cff999999HISTORY|r — Fulfilled, rejected, cancelled, or written off (pruned after 30 days).\n" ..
         "• |cffffd700Refund|r — The member put a delivered item back in the Guild Bank: the sale is cancelled (nets to 0g) and the paid amount is booked as refunded. Hand the gold back yourself.\n" ..
         "• |cffffaa00Paid — held by <officer>|r — The member paid; the officer who received the gold has not deposited it yet. Officers see the total per officer at the top (red after 3 days), can mark gold that is already in the bank as |cff44dd77Deposited|r there, and are offered a deposit when they open the Guild Bank.\n" ..
@@ -1107,7 +1108,7 @@ function UI:CreateRequestsHelpModal()
         "• |cff26a6f2Withdraw|r — Takes the items/gold out of the Guild Bank (any tab) into your bags.\n" ..
         "• |cff26a6f2Fulfill|r — Fills the open Mail or Trade with all your prepared orders for that member. You click Send/Trade; after Send the next member is filled automatically.\n" ..
         "• |cff44dd77Complete|r — Automatic on Send / finished trade. Clicking it asks whether the member paid. On an approved request it marks a delivery made without Withdraw (by hand or on another PC).\n" ..
-        "• |cffffaa00Awaiting CoD|r — Paid when the CoD money arrives in your mailbox; a returned mail puts the order back to PREPARED.\n" ..
+        "• |cffffaa00Awaiting CoD|r — Only with Cash on Delivery turned on in Officer Settings: paid when the CoD money arrives in your mailbox; a returned mail puts the order back to PREPARED. Without it a mail with a price shows as unpaid.\n" ..
         "• |cffffd700Return to bank|r — Puts the items/gold back in the Guild Bank; request goes back to APPROVED.\n" ..
         "• |cffff5555Cancel|r — Cancels the request (items you keep are charged to you).\n" ..
         "• |cff44dd77Paid|r / |cffff5555Write Off|r — Settle an unpaid delivery. A deposit the member makes in the Guild Bank with exactly the owed amount settles it by itself; for another amount click Paid. Write-offs are charged to GUILD and shown on the member.\n" ..
@@ -3757,7 +3758,7 @@ function UI:RefreshRequests()
                     end
                     local metaStr = "|cff999999" .. table.concat(metaParts, "  |  ") .. "|r"
                     if owed > 0 then
-                        if req.completedMethod == "MAIL" then
+                        if VM.Fulfillment:IsAwaitingCod(req) then
                             metaStr = metaStr .. string.format("  |cffffaa00Awaiting CoD payment %s|r", VM:FormatMoney(owed))
                         else
                             metaStr = metaStr .. string.format("  |cffff5555Owes %s|r", VM:FormatMoney(owed))
@@ -3866,7 +3867,7 @@ function UI:RefreshRequests()
                             AddBtn("Prepared", "FULFILL", "disabled", THEME.accent, tip, 70)
                         end
                     elseif req.status == "FULFILLED" and owed > 0 and isOff then
-                        if req.completedMethod == "MAIL" then
+                        if VM.Fulfillment:IsAwaitingCod(req) then
                             AddBtn("Paid", "DEBT_PAID", "active", THEME.green, "The member paid. If they put the gold in the Guild Bank themselves, that deposit is used; otherwise it is recorded as held by you. CoD money is recorded automatically when it shows up in your mailbox.")
                             AddBtn("CoD came back", "COD_RETURNED", "active", THEME.gold, "The CoD mail came back unpaid: the request goes back to PREPARED with you and the charge is reversed.", nil, MORE)
                         else
@@ -5887,7 +5888,7 @@ function UI:BuildSettingsPanel(panel)
         return GetUIPrefs().deliveryPref or "NONE"
     end, function(key)
         GetUIPrefs().deliveryPref = (key ~= "NONE") and key or nil
-    end, "Mail: sent to you, usually with Cash on Delivery (you pay when you take it out of the mailbox). Trade: you meet the officer and pay in the trade window.")
+    end, "Mail: sent to you; put the gold in the Guild Bank afterwards (or pay on delivery if the officer uses Cash on Delivery). Trade: you meet the officer and pay in the trade window.")
     panel.delivRow = rDeliv
     table.insert(memItems, rDeliv)
 
@@ -5995,13 +5996,19 @@ function UI:BuildSettingsPanel(panel)
     end)
     table.insert(offItems, rMail)
 
+    local rCod = MakeSettingRow(off, "Cash on Delivery", "Fill Mail asks the member's price as Cash on Delivery. Only turn this on when CoD works on your server. Off: no gold is filled in and the request shows as unpaid.")
+    panel.codCb = AddRowCheck(rCod, "Use Cash on Delivery for item mails. If the mail window does not accept CoD, the amount is removed so you never send gold by mistake.", function(cb)
+        GetUIPrefs().useCod = cb:GetChecked() and true or false
+    end)
+    table.insert(offItems, rCod)
+
     local rOffPopup = MakeSettingRow(off, "Officer to-do popups", "Open the Notices window by itself in cities and inns for officer tasks and officer news (new requests, offers, payouts, member payments you hold). Off: they are only counted on the Notices button.")
     panel.officerPopupCb = AddRowCheck(rOffPopup, "Pop up the Notices window for officer tasks.", function(cb)
         GetUIPrefs().officerPopups = cb:GetChecked() and true or false
     end)
     table.insert(offItems, rOffPopup)
     panel.officerItems = offItems
-    panel.officerControls = { panel.autoOpenBankCb, panel.whisperCb, panel.autoMailCb, panel.officerPopupCb }
+    panel.officerControls = { panel.autoOpenBankCb, panel.whisperCb, panel.autoMailCb, panel.codCb, panel.officerPopupCb }
 
     ----------------------------------------------------------------------------
     -- GUILD CONFIGURATION (Guild Master / officer rank only)
@@ -6167,6 +6174,7 @@ function UI:RefreshSettings()
     if panel.autoOpenBankCb then panel.autoOpenBankCb:SetChecked(uiPrefs.autoOpenAtBank ~= false) end
     if panel.whisperCb then panel.whisperCb:SetChecked(uiPrefs.memberWhispers ~= false) end
     if panel.autoMailCb then panel.autoMailCb:SetChecked(uiPrefs.autoFillNextMail ~= false) end
+    if panel.codCb then panel.codCb:SetChecked(uiPrefs.useCod == true) end
 
     -- Guild configuration
     panel.adminSec:SetAlpha((isAdmin or not isOfficer) and 1 or 0.45)
@@ -6410,7 +6418,7 @@ function UI:ShowMailFulfillmentPanel(orders)
             local what = (#grp.reqs == 1) and string.format("%dx %s", grp.reqs[1].count or 1, grp.reqs[1].itemLink or grp.reqs[1].itemName or "Item")
                 or string.format("%d requests", #grp.reqs)
             row.line1:SetText(string.format("%s — %s", VM:ColorizeName(grp.requester), what))
-            row.line2:SetText(cod > 0 and ("CoD: " .. VM:FormatMoneyShort(cod)) or "Free-for-All (No CoD)")
+            row.line2:SetText(cod > 0 and ((VM.Fulfillment:UsesCod() and "CoD: " or "Owes (no CoD): ") .. VM:FormatMoneyShort(cod)) or "Nothing to pay")
         end
 
         y = y + 40

@@ -68,7 +68,8 @@ check("manual complete not paid -> owes", VM.Fulfillment:GetOwedAmount(VM.db.req
 VM.Fulfillment:MarkDebtPaid("R3")
 check("marked paid", VM.Fulfillment:GetOwedAmount(VM.db.requests.R3) == 0)
 
--- 7) Mail with CoD -> awaiting payment -> CoD money arrives in mailbox -> paid
+-- 7) Mail with CoD (opt-in) -> awaiting payment -> CoD money arrives in mailbox -> paid
+VM.db.uiPrefs = VM.db.uiPrefs or {}; VM.db.uiPrefs.useCod = true
 M.bags[0][10] = { id = 14047, count = 20 }
 recv("REQ|R4|Mango|14047|20|1|PENDING|1764299003|1764299003|||1|PERCENT|50|Runecloth||0|0|1|0||||0|", "Mango")
 VM.Fulfillment:ApproveRequest("R4")

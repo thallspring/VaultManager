@@ -275,14 +275,17 @@ function D:NotifyMember(reqs, kind, extra)
             if first.deliveryPref == "TRADE" then
                 how = string.format(" Open a trade with %s to pick it up.", me)
             elseif first.deliveryPref == "MAIL" then
-                how = " It will be sent to you by mail" .. ((due > 0) and " (CoD)." or ".")
+                how = " It will be sent to you by mail" .. ((due > 0) and (VM.Fulfillment:UsesCod() and " (CoD)." or "; then put the gold in the Guild Bank.") or ".")
             else
                 how = string.format(" It will be mailed to you, or open a trade with %s.", me)
             end
             msg = string.format("%s is ready with %s.%s%s", list, me, priceTxt, how)
         elseif kind == "SENT_MAIL" then
             local cod = tonumber(extra.cod) or 0
-            msg = string.format("Sent %s to you by mail%s.", list, (cod > 0) and (" with CoD " .. VM:FormatMoneyPlain(cod)) or "")
+            local due = 0
+            for _, r in ipairs(grp.reqs) do due = due + (VM.Fulfillment:GetOwedAmount(r) or 0) end
+            msg = string.format("Sent %s to you by mail%s.", list, (cod > 0) and (" with CoD " .. VM:FormatMoneyPlain(cod))
+                or (due > 0) and (". Please put " .. VM:FormatMoneyPlain(due) .. " in the Guild Bank") or "")
         elseif kind == "DELIVERED" then
             local owed = tonumber(extra.owed) or 0
             msg = string.format("%s was delivered%s.", list, (owed > 0) and (". You owe " .. VM:FormatMoneyPlain(owed) .. " for it") or "")
@@ -380,8 +383,8 @@ function D:OnRequestUpdated(old, new)
         msg = string.format("%s has withdrawn %s for you.%s", new.preparedBy or "An officer", label, how)
     elseif new.status == "FULFILLED" then
         if new.completedMethod == "MAIL" then
-            local cod = VM.Fulfillment:GetExpectedMemberPayment(new) or 0
-            msg = string.format("%s was sent to you by mail%s.", label, (cod > 0) and (" (CoD " .. VM:FormatMoneyPlain(cod) .. ")") or "")
+            local due = VM.Fulfillment:GetExpectedMemberPayment(new) or 0
+            msg = string.format("%s was sent to you by mail%s.", label, (due > 0) and (" (price " .. VM:FormatMoneyPlain(due) .. ")") or "")
         else
             msg = string.format("%s was delivered.", label)
         end

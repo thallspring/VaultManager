@@ -32,7 +32,7 @@ Built and tested on **WoW Forever** (client 1.60.1, Classic Era with Guild Banks
 - The bank log is read before every withdrawal, so a request another officer already handled is never withdrawn twice.
 
 ### Payments & debt
-- Payments in a trade (or Cash on Delivery) are credited to the member right away and shown as *held* by the officer until it is deposited in the Guild Bank.
+- Payments in a trade (or by Cash on Delivery, an option for officers that is off by default) are credited to the member right away and shown as *held* by the officer until it is deposited in the Guild Bank.
 - Unpaid deliveries show up as debt and can be marked *Paid* or written off.
 - *Refund* cancels a sale when a member brings an item back.
 

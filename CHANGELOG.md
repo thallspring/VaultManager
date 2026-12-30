@@ -4,7 +4,7 @@
 
 All notable changes to **Vault Manager** will be documented in this file.
 
-## [2.0.4] - Unreleased
+## [2.0.4] - 2026-12-30
 
 ### Added
 - **Ledger and Ranking are now optional** for the whole guild (Settings > *Guild Configuration* > *Bookkeeping* > *Requests and debt only*; Guild Master or the officer rank). Both tabs disappear for everyone, and officers get a **Debts** tab that shows who owes what, with *Paid* and *Write off*. Requests, payments and Guild Needs work as before, and everything is still recorded, so nothing is lost when you turn it on again. New guilds start with both off and can turn them on; guilds that already use Vault Manager keep them until they are turned off. Members on older versions keep seeing both tabs until they update.

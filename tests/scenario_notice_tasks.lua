@@ -66,6 +66,32 @@ N:Hide()
 N:CheckTasks(); M.advance(1)
 check("read news does not pop up again", not frameShown() and N:GetNews()[1].read == true)
 
+-- "New request" news goes away once the request is handled, also for notices stored by older versions
+N:Clear()
+VM.db.requests["R5"] = { id = "R5", status = "PENDING", requester = "Mango Tidecaller", itemName = "Silk", count = 3, createdAt = time() }
+VM:Notify("New request from Mango: 3x Silk", { key = "req:R5", officer = true, noPopup = true })
+VM:Notify("New request from Raidboss: 1x Wool", { key = "req:GONE", officer = true, noPopup = true })
+check("only the open request is news", #N:GetNews() == 1 and N:GetNews()[1].key == "req:R5" and N:GetUnreadCount() == 1)
+for _, st in ipairs({ "APPROVED", "REJECTED", "FULFILLED" }) do
+    VM.db.requests["R5"].status = st
+    check("handled request is no longer news: " .. st, #N:GetNews() == 0 and N:GetUnreadCount() == 0)
+end
+VM.db.requests["R5"] = nil
+VM.db.needOffers = VM.db.needOffers or {}
+VM.db.needOffers["O1"] = { id = "O1", needId = "none", status = "OFFERED", member = "Mango Tidecaller", count = 5 }
+VM:Notify("Mango offers 5x Silk", { key = "noffer:O1", officer = true, noPopup = true })
+check("open offer is news", #N:GetNews() == 1)
+VM.db.needOffers["O1"].status = "DONE"
+check("handled offer is no longer news", #N:GetNews() == 0)
+VM.db.needs = VM.db.needs or {}
+VM.db.needs["ND1"] = { id = "ND1", itemID = 14047, itemName = "Silk", count = 5, status = "OPEN" }
+VM.db.needOffers["O1"].needId, VM.db.needOffers["O1"].status, VM.db.needOffers["O1"].payoutReq = "ND1", "DELIVERED", ""
+local due = VM.Needs:GetOfficerActionCount()
+VM.db.needOffers["O1"].payoutReq = "REQ1"
+check("a payout that is due counts as an officer task", due == 1 and VM.Needs:GetOfficerActionCount() == 0)
+VM.db.needOffers["O1"], VM.db.needs["ND1"] = nil, nil
+N:Clear(); VM:Notify("Bank news", { noPopup = true })
+
 -- A non-officer does not see officer news or officer tasks
 VM:Notify("Officer only news", { officer = true, noPopup = true })
 local oldOff = VM.IsOfficer

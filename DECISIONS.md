@@ -28,6 +28,7 @@ Decisions made with the user that still apply. Newest context first within each 
 * The window is our own frame, not a Blizzard StaticPopup.
 * The window has three parts: **For you** (own tasks: debt, approved requests, approved Guild Needs offers), **Officer to-do** (officers only, its own part) and **News**.
 * **News is shown once** (then history); **tasks stay until they are done** (worked out from the data, no clicking away).
+* "New request" news disappears once the request is handled, so it never looks like a new one (user, 2026-12-30).
 * The window pops up for new news, for a new task, and **once per login** when tasks are open.
 * Officer tasks: shared ones (approvals, withdrawals, Guild Needs offers/payouts) for all officers; personal ones (requests you withdrew, member payments you hold, reset for the GM) only for that officer.
 * **Two popup settings:** *Notice popups* (news and own tasks) and *Officer to-do popups* (officer tasks and officer news).

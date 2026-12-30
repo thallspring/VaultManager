@@ -60,11 +60,29 @@ function N:GetList()
     return s and s.list or {}
 end
 
+-- "New request from ..." and Guild Needs offers are only news while someone still has to act on them.
+-- Once handled they would look like new ones; the request history and Guild Needs keep the record.
+local function IsHandled(e)
+    if not e.officer or not VM.db then return false end
+    local key = tostring(e.key or "")
+    local reqID = key:match("^req:(.+)$")
+    if reqID then
+        local req = VM.db.requests and VM.db.requests[reqID]
+        return not req or req.status ~= "PENDING"
+    end
+    local offerID = key:match("^noffer:(.+)$")
+    if offerID then
+        local o = VM.db.needOffers and VM.db.needOffers[offerID]
+        return not o or not (o.status == "OFFERED" or (o.status == "DELIVERED" and (o.payoutReq or "") == ""))
+    end
+    return false
+end
+
 -- News for this character (officer news is left out when the character is no longer an officer)
 function N:GetNews()
     local out, off = {}, IsOfficer()
     for _, e in ipairs(self:GetList()) do
-        if off or not e.officer then table.insert(out, e) end
+        if (off or not e.officer) and not IsHandled(e) then table.insert(out, e) end
     end
     return out
 end

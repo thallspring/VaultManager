@@ -6,6 +6,10 @@ All notable changes to **Vault Manager** will be documented in this file.
 
 ## [2.0.5] - Unreleased
 
+### Fixed
+- Notices no longer lists handled requests under News, where "New request from ..." looked like a request still waiting. The same goes for Guild Needs offers. You find them in the request history and in Guild Needs.
+- A Guild Needs payout that is due is now counted under *Officer to-do*.
+
 ## [2.0.4] - 2026-12-30
 
 ### Added

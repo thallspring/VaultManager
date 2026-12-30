@@ -482,7 +482,7 @@ function Needs:GetOfficerActionCount()
     local n = 0
     for _, o in pairs(db.needOffers) do
         local need = db.needs[o.needId]
-        if need and ((o.status == "OFFERED" and self:IsPaid(need)) or (o.status == "DELIVERED" and not o.payoutReq)) then
+        if need and ((o.status == "OFFERED" and self:IsPaid(need)) or (o.status == "DELIVERED" and (o.payoutReq or "") == "")) then
             n = n + 1
         end
     end
@@ -821,7 +821,7 @@ function Needs:MatchDeposits()
             if payout > 0 then
                 self:SetOfferStatus(o, "DELIVERED", { delivered = delivered, depositTx = depositTx, unitPrice = unit, payout = payout })
                 VM:Notify(string.format("%s delivered %dx %s for a guild need: payout %s is due (Guild Needs).",
-                    o.member, delivered, self:GetItemLabel(need), VM:FormatMoney(payout)), { officer = true })
+                    o.member, delivered, self:GetItemLabel(need), VM:FormatMoney(payout)), { key = "noffer:" .. tostring(o.id), officer = true })
             else
                 self:SetOfferStatus(o, "DONE", { delivered = delivered, depositTx = depositTx, unitPrice = unit, payout = 0 })
             end
@@ -875,7 +875,7 @@ function Needs:AutoOfferDeposits(used)
                     covered = covered + n
                     self:BroadcastOffer(o)
                     VM:Notify(string.format("%s deposited %dx %s for a guild need without an offer: payout %s is due (Guild Needs).",
-                        member, n, self:GetItemLabel(need), VM:FormatMoney(payout)), { officer = true })
+                        member, n, self:GetItemLabel(need), VM:FormatMoney(payout)), { key = "noffer:" .. tostring(o.id), officer = true })
                     made = made + 1
                 end
             end
@@ -1054,7 +1054,7 @@ function Needs:OnMessage(cmd, parts, sender, fromOfficer)
         local need = db.needs[o.needId]
         if not existing and o.status == "OFFERED" and VM:IsOfficer() then
             VM:Notify(string.format("%s offers %dx %s for a guild need%s.", o.member, o.count,
-                need and self:GetItemLabel(need) or "items", (need and self:IsPaid(need)) and " (approve it in Guild Needs)" or ""), { officer = true })
+                need and self:GetItemLabel(need) or "items", (need and self:IsPaid(need)) and " (approve it in Guild Needs)" or ""), { key = "noffer:" .. tostring(o.id), officer = true })
         elseif not existing and o.status == "DELIVERED" and VM:IsSameCharacter(o.member, VM:GetPlayerName()) then
             VM:Notify(string.format("Thank you! Your %dx %s for the guild is registered: an officer will pay you %s.",
                 tonumber(o.delivered) or o.count, need and self:GetItemLabel(need) or "items", VM:FormatMoney(o.payout)))

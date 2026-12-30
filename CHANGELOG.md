@@ -4,12 +4,6 @@
 
 All notable changes to **Vault Manager** will be documented in this file.
 
-## [2.0.5] - Unreleased
-
-### Fixed
-- Notices no longer lists handled requests under News, where "New request from ..." looked like a request still waiting. The same goes for Guild Needs offers. You find them in the request history and in Guild Needs.
-- A Guild Needs payout that is due is now counted under *Officer to-do*.
-
 ## [2.0.4] - 2026-12-30
 
 ### Added
@@ -31,6 +25,8 @@ All notable changes to **Vault Manager** will be documented in this file.
 - Clean Out deposits the sale gold in whole gold, rounded like request prices (to the nearest gold, at least 1g). The Taken out window shows the amount that will be deposited.
 
 ### Fixed
+- Notices no longer lists handled requests under News, where "New request from ..." looked like a request still waiting. The same goes for Guild Needs offers. You find them in the request history and in Guild Needs.
+- A Guild Needs payout that is due is now counted under *Officer to-do*.
 - Requests marked *Paid* although the member had already deposited the gold themselves showed the officer as holding it, and the member was credited twice. Existing ones are corrected for the officer who clicked *Paid*, after login or the next bank visit.
 - Items put back into the Guild Bank could stay charged to the member when they had deposited the same item and amount before and that older line had already left the bank log. The return is now recorded and paired with the withdrawal.
 - When an officer left the guild, payments they had deposited long ago could show up again as held by another member with the same first name.

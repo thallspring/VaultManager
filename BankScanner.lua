@@ -1626,7 +1626,7 @@ function Scanner:ScanMoneyLogs()
             elseif entry.isDeposit then
                 -- Member CoD/Trade payments were already credited to the member at delivery.
                 -- The officer's later deposit of that gold is a TRANSFER (not a personal donation).
-                local held = (VM.Ledger and VM.Ledger.GetHeldCash) and VM.Ledger:GetHeldCash(entry.normName) or 0
+                local held = (VM.Ledger and VM.Ledger.GetHeldCash) and VM.Ledger:GetHeldCash(entry.normName, entry.computedTimestamp) or 0
                 local transferPart = math.min(held, entry.copper)
                 local tx
                 if transferPart > 0 and VM.Ledger.RecordTransferDeposit then

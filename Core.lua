@@ -9,7 +9,7 @@ _G.VaultManager = VM
 VM.PREFIX = "VMGR_V1"
 VM.VERSION = 9
 -- Development build marker: set to e.g. "1.6.0-dev.1 (date)" while testing, nil for releases
-VM.BUILD = "2.0.5-dev.1 (2026-12-30)"
+VM.BUILD = "2.0.5-dev.2 (2027-01-02)"
 VM.OFFICER_MAX_RANK_INDEX = 1
 -- Admin ranks (by index, never by name): 0 = Guild Master, 1 = the guild's built-in officer rank.
 -- Only admin ranks may change Vault Manager configuration (officer ranks, tab rules, guild reset).
@@ -2553,7 +2553,13 @@ SlashCmdList["VAULTMANAGER"] = function(msg)
             p("Sync messages sent", string.format("%d in %d min (throttled %d): %s", st.sent, mins, st.throttled, table.concat(parts, ", ")))
         end
         if VM.Ledger and VM.Ledger.GetHeldCash then
-            p("Held member payments", VM:FormatMoneyPlain(VM.Ledger:GetHeldCash(VM:GetPlayerName())))
+            local me, extra, back = VM:GetPlayerName(), 0, 0
+            local _, _, rest = VM.Ledger:GetPaymentCustody()
+            for who, r in pairs(rest) do
+                if VM:IsSameCharacter(who, me) then extra, back = extra + r.deposits, back + r.refunds end
+            end
+            p("Held member payments", string.format("%s (deposited beyond payments %s, refunds taken off %s)",
+                VM:FormatMoneyPlain(VM.Ledger:GetHeldCash(me)), VM:FormatMoneyPlain(extra), VM:FormatMoneyPlain(back)))
         end
     elseif cmd == "cleanout" then
         if VM.Cleanout then VM.Cleanout:Open() end

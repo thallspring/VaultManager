@@ -6,6 +6,9 @@ All notable changes to **Vault Manager** will be documented in this file.
 
 ## [2.0.5] - Unreleased
 
+### Fixed
+- **Gold to deposit after a trade or Cash on Delivery** is now exactly what the member paid. Gold an officer had deposited too much earlier was taken off the next payment, so a payment of 101g could show as 94g 73s 20c to deposit.
+
 ## [2.0.4] - 2026-12-30
 
 ### Added

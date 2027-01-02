@@ -695,18 +695,37 @@ function Ledger:GetUnpaidByMain()
     return result
 end
 
+local DEPOSIT_TIME_SLACK = 3600 -- the bank log only gives whole hours
+
+-- Gold received from a member since this date (2027-01-01) is only settled by a deposit made after it. Older
+-- payments keep the earlier rule (any deposit counts), so long settled history does not show as held again.
+local DEPOSIT_ORDER_SINCE = 1798761600
+
+-- Can a deposit made at this time contain this open payment (an entry of holders[x].open)?
+local function DepositCanSettle(open, depositAt)
+    return not open.after or depositAt >= open.after - DEPOSIT_TIME_SLACK
+end
+
 -- Gold of member payments an officer still holds (payments received minus transfers deposited)
-function Ledger:GetHeldCash(officerName)
+-- depositAt: optional, only payments that a deposit made at that time can contain
+function Ledger:GetHeldCash(officerName, depositAt)
     local held = 0
     for who, h in pairs((self:GetPaymentCustody())) do
-        if VM:IsSameCharacter(who, officerName) then held = held + h.held end
+        if VM:IsSameCharacter(who, officerName) then
+            for _, o in ipairs(h.open) do
+                if not depositAt or DepositCanSettle(o, depositAt) then held = held + o.left end
+            end
+        end
     end
     return held
 end
 
 -- Where member payments are now: each officer holds what was paid to them until they deposit it.
--- Deposits (TRANSFER) settle the holder's oldest payments first.
--- Returns holders[canonicalName] = { name, held, oldestAt } and byRequest[reqID] = { paid, held, holder }
+-- Deposits (TRANSFER) settle the holder's oldest payments first, but never gold received after the deposit:
+-- what an earlier deposit had too much is not taken off a new payment. Exception: payments out of the
+-- holder's own pocket, where the deposit often comes before the payment is recorded (Paid).
+-- Returns holders[canonicalName] = { name, held, oldestAt, newestAt, open }, byRequest[reqID] = { paid, held, holder }
+-- and rest[canonicalName] = { deposits = deposited beyond the payments, refunds = refunds taken off payments }
 -- Officer names in payments (often only the first word, from the trade window) and in bank log
 -- deposits (full name) must count as the same holder: a first-word name that matches exactly one
 -- full name among the holders is merged into it
@@ -726,9 +745,9 @@ local function HolderAliases(names)
 end
 
 function Ledger:GetPaymentCustody()
-    local holders, byRequest = {}, {}
-    if not VM.db or not VM.db.ledger then return holders, byRequest end
-    local payments, transferred, refunds = {}, {}, {}
+    local holders, byRequest, rest = {}, {}, {}
+    if not VM.db or not VM.db.ledger then return holders, byRequest, rest end
+    local payments, transfers, refunded, refunds = {}, {}, {}, {}
     local names, alias, depositors = {}, {}, {}
     for _, tx in pairs(VM.db.ledger) do
         if tx and not tx.deleted and not tx.voided then
@@ -768,12 +787,13 @@ function Ledger:GetPaymentCustody()
             elseif tx.source == "TRANSFER" then
                 local who = Holder(tx.rawSender or tx.player)
                 local full = (tx.unitPriceAtTime or 0) * (tx.count or 1)
-                transferred[who] = (transferred[who] or 0) + (tonumber(tx.chargedTotalPrice) or full)
+                transfers[who] = transfers[who] or {}
+                table.insert(transfers[who], { id = tostring(tx.id), at = tonumber(tx.timestamp) or 0, left = tonumber(tx.chargedTotalPrice) or full })
             elseif tx.source == "REFUND" and tx.officer and tx.officer ~= "" then
                 -- A refund is paid out of what the refunding officer holds
                 local who = Holder(tx.officer)
                 local amount = (tx.unitPriceAtTime or 0) * (tx.count or 1)
-                transferred[who] = (transferred[who] or 0) + amount
+                refunded[who] = (refunded[who] or 0) + amount
                 if tx.fulfillmentId then
                     refunds[tx.fulfillmentId] = (refunds[tx.fulfillmentId] or 0) + amount
                 end
@@ -784,17 +804,44 @@ function Ledger:GetPaymentCustody()
         if (a.timestamp or 0) ~= (b.timestamp or 0) then return (a.timestamp or 0) < (b.timestamp or 0) end
         return tostring(a.id) < tostring(b.id)
     end)
+    for _, list in pairs(transfers) do
+        table.sort(list, function(a, b)
+            if a.at ~= b.at then return a.at < b.at end
+            return a.id < b.id
+        end)
+    end
     for _, tx in ipairs(payments) do
         local who = Holder(tx.officer)
         local amount = (tx.unitPriceAtTime or 0) * (tx.count or 1)
-        local covered = math.min(amount, transferred[who] or 0)
-        transferred[who] = (transferred[who] or 0) - covered
-        local open = amount - covered
+        local at = tonumber(tx.timestamp) or 0
+        local entry = { tx = tx }
+        if at >= DEPOSIT_ORDER_SINCE and VM:GetMainFor(VM:CanonicalActor(tx.player)) ~= VM:GetMainFor(who) then
+            entry.after = at
+        end
+        local open = amount
+        for _, t in ipairs(transfers[who] or {}) do
+            if open <= 0 then break end
+            if t.left > 0 and DepositCanSettle(entry, t.at) then
+                local part = math.min(open, t.left)
+                t.left = t.left - part
+                open = open - part
+            end
+        end
+        -- Refunds were paid out of the officer's own hands: they come off whatever is still held
+        local back = math.min(open, refunded[who] or 0)
+        if back > 0 then
+            refunded[who] = refunded[who] - back
+            open = open - back
+            rest[who] = rest[who] or { deposits = 0, refunds = 0 }
+            rest[who].refunds = rest[who].refunds + back
+        end
         if open > 0 then
             local h = holders[who]
-            if not h then h = { name = who, held = 0, oldestAt = tx.timestamp or 0, open = {} }; holders[who] = h end
+            if not h then h = { name = who, held = 0, oldestAt = at, open = {} }; holders[who] = h end
             h.held = h.held + open
-            h.open[#h.open + 1] = { tx = tx, part = open < amount }
+            h.newestAt = at
+            entry.left, entry.part = open, open < amount
+            h.open[#h.open + 1] = entry
         end
         if tx.fulfillmentId then
             local r = byRequest[tx.fulfillmentId]
@@ -811,7 +858,11 @@ function Ledger:GetPaymentCustody()
         -- Refunded money is no longer waiting to be deposited
         r.held = math.max(0, r.held - amount)
     end
-    return holders, byRequest
+    for who, list in pairs(transfers) do
+        rest[who] = rest[who] or { deposits = 0, refunds = 0 }
+        for _, t in ipairs(list) do rest[who].deposits = rest[who].deposits + t.left end
+    end
+    return holders, byRequest, rest
 end
 
 --------------------------------------------------------------------------------
@@ -832,7 +883,9 @@ function Ledger:GetHeldSettlement(holderName)
     for _, o in ipairs(h.open) do
         if o.part then return info end
     end
-    info.deposits, info.depositor = self:FindDirectDeposits(holderName, h.held, h.oldestAt, nil, function(name)
+    -- Since 2027 only a deposit made after all of these payments can contain them
+    local since = (h.newestAt >= DEPOSIT_ORDER_SINCE) and h.newestAt or h.oldestAt
+    info.deposits, info.depositor = self:FindDirectDeposits(holderName, h.held, since, nil, function(name)
         return VM:GetMainFor(name) == main or name:lower():match("^%S+") == first
     end)
     return info
@@ -872,8 +925,6 @@ end
 -- transfer of it, so no officer holds the gold and it is not counted twice. What is left of a larger
 -- deposit stays the member's donation and can pay for another request.
 --------------------------------------------------------------------------------
-local DEPOSIT_TIME_SLACK = 3600 -- the bank log only gives whole hours
-
 local function UnusedDeposit(tx)
     local full = (tonumber(tx.unitPriceAtTime) or 0) * (tonumber(tx.count) or 1)
     if tx.source ~= "TRANSFER" then return full end
@@ -1063,7 +1114,16 @@ function Ledger:ReconcileHeldDeposits()
             for _, tx in ipairs(cands) do
                 if held <= 0 then break end
                 local deposit = (tonumber(tx.unitPriceAtTime) or 0) * (tonumber(tx.count) or 1)
-                local part = math.min(deposit, held)
+                -- Only payments this deposit can contain, oldest first
+                local part = 0
+                for _, o in ipairs(h.open) do
+                    if part >= deposit then break end
+                    if o.left > 0 and DepositCanSettle(o, tonumber(tx.timestamp) or 0) then
+                        local take = math.min(o.left, deposit - part)
+                        o.left = o.left - take
+                        part = part + take
+                    end
+                end
                 if part > 0 then
                     tx.source = "TRANSFER"
                     tx.chargedUnitPrice = 0
